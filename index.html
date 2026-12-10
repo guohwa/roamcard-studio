@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Roamcard 是一个虚拟驾照生成器。生成印尼虚构角色驾照，搭配已授权照片制作印度尼西亚地区的虚拟驾照卡片。卡片及其信息仅用于虚拟游戏，没有真实法律效力。">
+<title>Roamcard | 驾照生成器｜印尼驾照生成器｜印度尼西亚驾照生成器</title>
+<link rel="icon" href="favicon.png" type="image/png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<header>
+  <a class="brand" href="./" aria-label="Roamcard Studio">
+    <svg viewBox="0 0 32 32" aria-hidden="true">
+      <path d="M6 25V9a4 4 0 0 1 4-4h12a4 4 0 0 1 4 4v16M6 15h20M13 15l6 10M19 15l-6 10" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"></path>
+    </svg>roamcard<span>Studio</span>
+  </a>
+  <nav aria-label="主导航">
+    <button class="nav-button active" data-view="studio">制作卡片</button>
+    <button class="nav-button" data-view="orders">付款与下载</button>
+  </nav>
+  <div class="header-actions">
+    <button class="secondary" disabled>
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .8a11.2 11.2 0 0 0-3.54 21.83c.56.1.77-.24.77-.54v-2.1c-3.13.68-3.79-1.33-3.79-1.33-.51-1.3-1.25-1.65-1.25-1.65-1.02-.7.08-.69.08-.69 1.13.08 1.72 1.16 1.72 1.16 1 1.71 2.63 1.22 3.27.93.1-.72.39-1.22.71-1.5-2.5-.28-5.12-1.25-5.12-5.56 0-1.23.44-2.23 1.16-3.02-.12-.28-.5-1.43.11-2.98 0 0 .95-.3 3.08 1.15A10.7 10.7 0 0 1 12 6.12c.95 0 1.9.13 2.8.38 2.13-1.45 3.08-1.15 3.08-1.15.61 1.55.23 2.7.11 2.98.72.79 1.16 1.79 1.16 3.02 0 4.32-2.62 5.27-5.13 5.55.4.35.76 1.04.76 2.1v3.09c0 .3.2.65.77.54A11.2 11.2 0 0 0 12 .8Z"></path></svg>GitHub 登录
+    </button>
+    <button class="secondary language-switch">English</button>
+  </div>
+</header>
+
+<!-- ============ 制作卡片视图 ============ -->
+<main id="studioView" class="view studio-view" aria-label="制作卡片">
+  <div class="_7Luw2q_workspace">
+    <section class="_7Luw2q_stage">
+      <div class="preview-top">
+        <span>编辑预览 · 保护底图</span>
+        <span class="subtle" id="previewState">尚未生成</span>
+      </div>
+
+      <canvas id="cardCanvas" width="1580" height="1000" aria-label="驾照卡片预览"></canvas>
+
+      <div class="photo-editor">
+        <input type="file" id="photoInput" accept="image/*" hidden>
+        <button id="choosePhotoBtn" class="secondary">点击选择照片</button>
+        <span class="subtle" id="photoHint">选择你有权使用的照片，仅在本地裁剪</span>
+      </div>
+
+      <div class="preview-bottom">
+        <span class="icon-small">i</span>
+        <p>卡片展示的是虚构角色资料。照片在浏览器本地裁剪，确认授权后才会用于生成。</p>
+      </div>
+
+      <div id="generatedBox" class="generated-box" hidden>
+        <div class="generated-head">
+          <strong>保护预览已生成</strong>
+          <span class="subtle" id="generatedId"></span>
+        </div>
+        <img id="generatedPreview" alt="模糊水印保护预览">
+        <div class="generated-actions">
+          <button id="payBtn" class="primary">模拟支付 ¥30.00</button>
+          <a id="downloadLink" class="primary" hidden>下载 PNG 原件</a>
+          <span class="subtle" id="payState"></span>
+        </div>
+      </div>
+    </section>
+
+    <form id="editorPanel" class="_7Luw2q_actions" autocomplete="off">
+      <h2>角色资料</h2>
+
+      <label for="region">地区</label>
+      <select id="region">
+        <option value="id">印度尼西亚</option>
+      </select>
+
+      <label for="gender">角色性别</label>
+      <select id="gender">
+        <option value="male">男 · PRIA</option>
+        <option value="female">女 · WANITA</option>
+      </select>
+
+      <button type="button" id="randomBtn" class="secondary">随机生成角色资料</button>
+
+      <div class="divider"></div>
+
+      <div class="price-row">
+        <strong>¥30.00</strong>
+        <span class="pill">单次付费</span>
+      </div>
+      <p class="subtle price-note">先生成保护预览，再付款下载；无订阅。</p>
+      <p class="subtle">填写角色资料并授权，确认裁剪后上传生成；付款前仅显示模糊、水印保护预览。</p>
+
+      <details class="download-scope">
+        <summary>下载与隐私</summary>
+        <p>独立照片不保存，不发送第三方 AI。含肖像的成品未付款私有暂存 24 小时，付款后保留 7 天；生成成功后释放本页照片。</p>
+      </details>
+
+      <label class="consent"><input type="checkbox" id="consent"> 本人照片，已获授权；仅供娱乐，不用于身份验证。</label>
+
+      <button type="button" id="generateBtn" class="primary" disabled>生成保护预览</button>
+      <p id="formError" class="ui-error" hidden></p>
+    </form>
+  </div>
+</main>
+
+<!-- ============ 付款与下载视图 ============ -->
+<main id="ordersView" class="view studio-view" aria-label="付款与下载" hidden>
+  <div class="order-panel">
+    <h2>付款与下载</h2>
+    <p class="subtle">本地演示：订单保存在本机，支付为模拟操作，不产生真实扣款。</p>
+    <div id="orderList"></div>
+  </div>
+</main>
+
+<!-- ============ 说明区 ============ -->
+<section class="ijUEgG_content" lang="zh-CN" aria-label="产品说明">
+  <div id="about">
+    <h1>生成虚拟驾照</h1>
+    <p>Roamcard 是一个虚拟驾照生成器。为你的游戏角色生成虚构资料，搭配你有权使用的照片，制作印度尼西亚地区的虚拟驾照卡片。生成的卡片及其信息仅用于虚拟游戏，没有真实法律效力。</p>
+    <p>印尼驾照生成器，印度尼西亚驾照生成器；目前支持生成印度尼西亚的驾照卡片，生成的卡片信息仅用于虚拟游戏，不具备真实法律效力。</p>
+    <p class="ijUEgG_notice">仅用于虚拟游戏，无真实法律效力。不能用于现实中的驾驶、身份验证或冒充真实证件。</p>
+  </div>
+
+  <section aria-labelledby="steps-title">
+    <h2 id="steps-title">三步制作 NPC 虚拟驾照</h2>
+    <ol class="ijUEgG_steps">
+      <li><h3>生成资料</h3><p>选择性别，生成虚构姓名、出生信息与雅加达主题地址等角色设定。</p></li>
+      <li><h3>确认照片</h3><p>选择你有权使用的照片，完成本地裁剪并明确授权后，确认上传生成。</p></li>
+      <li><h3>预览与下载</h3><p>先查看模糊、水印保护预览；生成成功后可付款，到账确认后下载 PNG 原件。</p></li>
+    </ol>
+  </section>
+
+  <section id="faq" aria-labelledby="faq-title">
+    <h2 id="faq-title">常见问题</h2>
+    <details><summary>Roamcard 是什么？</summary><p>Roamcard 是一个印度尼西亚地区的虚拟驾照生成器。你可以为游戏角色生成虚构资料，并搭配已授权照片制作虚拟驾照卡片。当前仅提供印度尼西亚主题，生成内容仅用于虚拟游戏。</p></details>
+    <details><summary>生成的 NPC 驾照有真实法律效力吗？</summary><p>没有。生成的驾照卡片及其信息仅用于虚拟游戏，不代表真实身份、驾驶资格或官方签发，不能作为现实中的驾照或身份证件使用。</p></details>
+    <details><summary>当前支持哪些地区？</summary><p>当前制作页仅开放印度尼西亚主题，角色地址采用雅加达主题的虚构组合。其他地区尚未开放，后续会根据需求按需开放，虚构地址不保证存在或可投递。</p></details>
+    <details><summary>什么时候上传照片？</summary><p>选择照片后先在浏览器本地调整裁剪。只有在你明确授权并确认裁剪后，照片才会上传用于生成卡片。仅选择文件不会自动上传。</p></details>
+    <details><summary>付款前可以看到什么？</summary><p>生成成功后，付款前仅显示模糊、水印保护预览，不提供清晰完整成品。服务端确认付款后，当前订单页可下载 PNG 原件。</p></details>
+    <details><summary>下载的格式和尺寸是什么？</summary><p>新生成成品为 1740 × 2240 像素的完整双卡画布 PNG，每张卡片为 1580 × 1000 像素，上下居中排列；既有订单以原始文件为准。原件保留虚构角色与非有效证件说明，不叠加付款前的预览保护水印。</p></details>
+    <details><summary>是否需要注册账号？</summary><p>本复刻版为本地演示，不需要注册。订单保存在本机浏览器中，可在「付款与下载」页查看。</p></details>
+    <details><summary>照片会被保存或发送给第三方图像服务吗？</summary><p>服务器不会持久保存独立上传照片，也不把照片发送给第三方图像服务；但合成卡片与预览仍含肖像，会作为订单结果私有暂存。到期结果由服务器清理任务删除。</p></details>
+  </section>
+
+  <footer class="ijUEgG_footer"><a href="mailto:support@seekmorrow.com">support@seekmorrow.com</a></footer>
+</section>
+
+<!-- ============ 授权弹窗 ============ -->
+<dialog id="authDialog" class="P4epna_dialog" aria-labelledby="authTitle">
+  <span class="P4epna_symbol" aria-hidden="true">!</span>
+  <h2 id="authTitle">请先确认照片授权</h2>
+  <p>本次尚未确认授权。当前裁剪已保留，请确认以下授权后，再点击照片下方的「确认」。</p>
+  <p class="P4epna_terms">本人照片，已获授权；仅供娱乐，不用于身份验证。</p>
+  <div class="P4epna_actions">
+    <button type="button" class="primary" id="authAgree">同意授权并返回</button>
+    <button type="button" class="secondary" id="authBack">返回编辑</button>
+  </div>
+</dialog>
+
+<!-- ============ 裁剪弹窗 ============ -->
+<dialog id="cropDialog" class="crop-dialog" aria-labelledby="cropTitle">
+  <h2 id="cropTitle">裁剪照片</h2>
+  <p class="subtle">拖动照片调整位置，用滑块缩放。仅保留 3:4 头像区域。</p>
+  <canvas id="cropCanvas" width="360" height="480"></canvas>
+  <label class="zoom-row">缩放 <input type="range" id="zoomRange" min="100" max="300" value="100"></label>
+  <div class="crop-actions">
+    <button type="button" class="secondary" id="cropCancel">取消</button>
+    <button type="button" class="primary" id="cropConfirm">确认裁剪</button>
+  </div>
+</dialog>
+
+<button class="SRpesq_trigger" type="button" aria-label="意见反馈" title="意见反馈">💬</button>
+
+<div id="toast" class="dpyMdW_toast" hidden><span class="dpyMdW_icon">i</span><span id="toastText"></span><button type="button" id="toastClose">×</button></div>
+
+<script src="app.js"></script>
+</body>
+</html>
