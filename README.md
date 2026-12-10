@@ -2,6 +2,8 @@
 
 虚拟驾照卡片生成器的静态演示版，部署在 GitHub Pages。
 
+**线上地址：https://guohwa.github.io/**（另有项目页镜像 https://guohwa.github.io/roamcard-studio/ ）
+
 ## 说明
 
 - 纯前端实现：角色资料生成、照片本地裁剪、Canvas 卡片绘制、模拟支付与 PNG 下载全部在浏览器完成。
