@@ -2,7 +2,7 @@
 
 虚拟驾照卡片生成器的静态演示版，部署在 GitHub Pages。
 
-**线上地址：https://guohwa.github.io/**（另有项目页镜像 https://guohwa.github.io/roamcard-studio/ ）
+**线上地址：https://guohwa.github.io/roamcard-studio/**
 
 ## 说明
 
