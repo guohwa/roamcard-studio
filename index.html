@@ -21,7 +21,12 @@
     <button class="nav-button" data-view="orders">付款与下载</button>
   </nav>
   <div class="header-actions">
-    <button class="secondary" disabled>
+    <div id="userPanel" class="user-panel" hidden>
+      <img id="userAvatar" class="user-avatar" alt="" src="">
+      <a id="userName" class="user-name" href="https://github.com/" target="_blank" rel="noopener"></a>
+      <button id="logoutBtn" class="secondary logout-btn" type="button" title="退出登录">退出</button>
+    </div>
+    <button id="githubLoginBtn" class="secondary github-login" type="button">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .8a11.2 11.2 0 0 0-3.54 21.83c.56.1.77-.24.77-.54v-2.1c-3.13.68-3.79-1.33-3.79-1.33-.51-1.3-1.25-1.65-1.25-1.65-1.02-.7.08-.69.08-.69 1.13.08 1.72 1.16 1.72 1.16 1 1.71 2.63 1.22 3.27.93.1-.72.39-1.22.71-1.5-2.5-.28-5.12-1.25-5.12-5.56 0-1.23.44-2.23 1.16-3.02-.12-.28-.5-1.43.11-2.98 0 0 .95-.3 3.08 1.15A10.7 10.7 0 0 1 12 6.12c.95 0 1.9.13 2.8.38 2.13-1.45 3.08-1.15 3.08-1.15.61 1.55.23 2.7.11 2.98.72.79 1.16 1.79 1.16 3.02 0 4.32-2.62 5.27-5.13 5.55.4.35.76 1.04.76 2.1v3.09c0 .3.2.65.77.54A11.2 11.2 0 0 0 12 .8Z"></path></svg>GitHub 登录
     </button>
     <button class="secondary language-switch">English</button>
@@ -39,10 +44,9 @@
 
       <canvas id="cardCanvas" width="1580" height="1000" aria-label="驾照卡片预览"></canvas>
 
-      <div class="photo-editor">
-        <input type="file" id="photoInput" accept="image/*" hidden>
-        <button id="choosePhotoBtn" class="secondary">点击选择照片</button>
-        <span class="subtle" id="photoHint">选择你有权使用的照片，仅在本地裁剪</span>
+      <div class="photo-editor" id="photoEditor" hidden>
+        <input type="file" id="photoInput" accept="image/jpeg,image/png,image/webp" hidden>
+        <button type="button" class="secondary confirm-crop" id="confirmCropBtn" title="拖动照片调整位置，滚轮缩放，双击更换照片">确认</button>
       </div>
 
       <div class="preview-bottom">
@@ -96,7 +100,6 @@
 
       <label class="consent"><input type="checkbox" id="consent"> 本人照片，已获授权；仅供娱乐，不用于身份验证。</label>
 
-      <button type="button" id="generateBtn" class="primary" disabled>生成保护预览</button>
       <p id="formError" class="ui-error" hidden></p>
     </form>
   </div>
@@ -148,7 +151,7 @@
 <dialog id="authDialog" class="P4epna_dialog" aria-labelledby="authTitle">
   <span class="P4epna_symbol" aria-hidden="true">!</span>
   <h2 id="authTitle">请先确认照片授权</h2>
-  <p>本次尚未确认授权。当前裁剪已保留，请确认以下授权后，再点击照片下方的「确认」。</p>
+  <p>本次尚未上传照片。当前裁剪已保留，请确认以下授权后，再点击照片下方的「确认」。</p>
   <p class="P4epna_terms">本人照片，已获授权；仅供娱乐，不用于身份验证。</p>
   <div class="P4epna_actions">
     <button type="button" class="primary" id="authAgree">同意授权并返回</button>
@@ -156,22 +159,10 @@
   </div>
 </dialog>
 
-<!-- ============ 裁剪弹窗 ============ -->
-<dialog id="cropDialog" class="crop-dialog" aria-labelledby="cropTitle">
-  <h2 id="cropTitle">裁剪照片</h2>
-  <p class="subtle">拖动照片调整位置，用滑块缩放。仅保留 3:4 头像区域。</p>
-  <canvas id="cropCanvas" width="360" height="480"></canvas>
-  <label class="zoom-row">缩放 <input type="range" id="zoomRange" min="100" max="300" value="100"></label>
-  <div class="crop-actions">
-    <button type="button" class="secondary" id="cropCancel">取消</button>
-    <button type="button" class="primary" id="cropConfirm">确认裁剪</button>
-  </div>
-</dialog>
-
 <button class="SRpesq_trigger" type="button" aria-label="意见反馈" title="意见反馈">💬</button>
 
 <div id="toast" class="dpyMdW_toast" hidden><span class="dpyMdW_icon">i</span><span id="toastText"></span><button type="button" id="toastClose">×</button></div>
 
-<script src="app.js"></script>
+<script src="app.js?v=20261211-flow"></script>
 </body>
 </html>

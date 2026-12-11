@@ -8,18 +8,28 @@ const state = {
   photo: null,        // HTMLCanvasElement 3:4 裁剪结果
   photoDataUrl: null, // 裁剪后小图（存订单用）
   order: null,
-  crop: { img: null, scale: 1, ox: 0, oy: 0, dragging: false, sx: 0, sy: 0 },
+  // 卡片内就地裁剪状态（与原站一致）
+  crop: {
+    img: null,        // 原始图片 Image
+    base: 1,          // cover 缩放基准
+    scale: 1,         // 用户缩放倍数 1..3
+    ox: 0, oy: 0,     // 拖动偏移（卡片画布坐标，单位 1580 基准）
+    dragging: false,
+    moved: false,     // 本次指针交互是否发生过拖动
+    sx: 0, sy: 0,
+    confirmed: false, // 是否已点过「确认」
+  },
 };
 
 const STORE_KEY = 'roamcard_studio_orders_v1';
 const $ = (id) => document.getElementById(id);
 
 const cardCanvas = $('cardCanvas');
-const cropCanvas = $('cropCanvas');
-const cropCtx = cropCanvas.getContext('2d');
 const photoInput = $('photoInput');
 const authDialog = $('authDialog');
-const cropDialog = $('cropDialog');
+
+// 卡片内照片框（绘制坐标系 1580×1000 中的位置，与 drawCardFace 一致）
+const PHOTO_BOX = { x: 64, y: 226, w: 420, h: 560, r: 18 };
 
 /* ---------------- 提示 ---------------- */
 
@@ -381,10 +391,27 @@ function renderEditorCanvas() {
   const tmp = document.createElement('canvas');
   tmp.width = 1580;
   tmp.height = 1000;
-  drawCardFace(tmp.getContext('2d'), state.character, state.photo, 0, 0, 1580, 1000);
+
+  // 底图：不含照片，整体轻微模糊（保护底图），与原站一致
+  drawCardFace(tmp.getContext('2d'), state.character, null, 0, 0, 1580, 1000);
   ctx.filter = 'blur(1.2px)';
   ctx.drawImage(tmp, 0, 0);
   ctx.filter = 'none';
+
+  // 照片：在卡片内就地裁剪绘制（不模糊），选中后立即显示，可拖动/滚轮缩放
+  if (state.crop.img) {
+    ctx.save();
+    roundRect(ctx, PHOTO_BOX.x, PHOTO_BOX.y, PHOTO_BOX.w, PHOTO_BOX.h, PHOTO_BOX.r);
+    ctx.clip();
+    drawCroppedPhoto(ctx, state.crop.img, state.crop, PHOTO_BOX);
+    ctx.restore();
+    ctx.strokeStyle = 'rgba(23,102,120,.35)';
+    ctx.lineWidth = 3;
+    roundRect(ctx, PHOTO_BOX.x, PHOTO_BOX.y, PHOTO_BOX.w, PHOTO_BOX.h, PHOTO_BOX.r);
+    ctx.stroke();
+  }
+
+  // 水印盖在最上层，与原站"仅作娱乐用途，非有效证件"斜向铺满一致
   drawWatermarks(ctx, 1580, 1000, true);
 }
 
@@ -405,81 +432,100 @@ $('gender').addEventListener('change', (e) => {
   newCharacter();
 });
 
-/* ---------------- 裁剪 ---------------- */
+/* ---------------- 卡片内就地裁剪（对齐原站） ---------------- */
 
-function openCropper(img) {
-  state.crop.img = img;
-  const cw = cropCanvas.width, ch = cropCanvas.height;
-  const base = Math.max(cw / img.width, ch / img.height);
-  state.crop.scale = 1;
-  state.crop.ox = 0;
-  state.crop.oy = 0;
-  state.crop.base = base;
-  $('zoomRange').value = '100';
-  renderCrop();
-  cropDialog.showModal();
-}
-
-function renderCrop() {
-  const { img, base, scale, ox, oy } = state.crop;
-  if (!img) return;
-  const cw = cropCanvas.width, ch = cropCanvas.height;
-  cropCtx.clearRect(0, 0, cw, ch);
-  cropCtx.fillStyle = '#edf3f2';
-  cropCtx.fillRect(0, 0, cw, ch);
-  const w = img.width * base * scale;
-  const h = img.height * base * scale;
-  cropCtx.drawImage(img, (cw - w) / 2 + ox, (ch - h) / 2 + oy, w, h);
-}
-
-$('zoomRange').addEventListener('input', (e) => {
-  state.crop.scale = Number(e.target.value) / 100;
-  renderCrop();
-});
-
-cropCanvas.addEventListener('pointerdown', (e) => {
-  state.crop.dragging = true;
-  state.crop.sx = e.clientX - state.crop.ox;
-  state.crop.sy = e.clientY - state.crop.oy;
-  cropCanvas.setPointerCapture(e.pointerId);
-});
-cropCanvas.addEventListener('pointermove', (e) => {
-  if (!state.crop.dragging) return;
-  state.crop.ox = e.clientX - state.crop.sx;
-  state.crop.oy = e.clientY - state.crop.sy;
-  renderCrop();
-});
-cropCanvas.addEventListener('pointerup', () => { state.crop.dragging = false; });
-$('cropCancel').addEventListener('click', () => cropDialog.close());
-
-$('cropConfirm').addEventListener('click', () => {
-  const cv = document.createElement('canvas');
-  cv.width = 360;
-  cv.height = 480;
-  cv.getContext('2d').drawImage(cropCanvas, 0, 0);
-  state.photo = cv;
-  state.photoDataUrl = cv.toDataURL('image/jpeg', 0.82);
-  $('photoHint').textContent = '照片已在本地裁剪并保留';
-  updateGenerateButton();
-  cropDialog.close();
-  if (!$('consent').checked) authDialog.showModal();
-});
-
-$('authAgree').addEventListener('click', () => {
-  $('consent').checked = true;
-  authDialog.close();
-  updateGenerateButton();
-  toast('已确认授权，可以生成保护预览');
-});
-$('authBack').addEventListener('click', () => authDialog.close());
-
-function pickPhoto() { photoInput.click(); }
-$('choosePhotoBtn').addEventListener('click', pickPhoto);
-cardCanvas.addEventListener('click', (e) => {
+function pointInPhotoBox(e) {
   const rect = cardCanvas.getBoundingClientRect();
   const x = (e.clientX - rect.left) / rect.width * 1580;
   const y = (e.clientY - rect.top) / rect.height * 1000;
-  if (x >= 64 && x <= 484 && y >= 226 && y <= 786) pickPhoto();
+  return x >= PHOTO_BOX.x && x <= PHOTO_BOX.x + PHOTO_BOX.w &&
+         y >= PHOTO_BOX.y && y <= PHOTO_BOX.y + PHOTO_BOX.h;
+}
+
+// 按 cover + 用户缩放/偏移，把原图画进指定矩形（坐标系与 PHOTO_BOX 一致）
+function drawCroppedPhoto(ctx, img, crop, box) {
+  const base = Math.max(box.w / img.width, box.h / img.height);
+  const w = img.width * base * crop.scale;
+  const h = img.height * base * crop.scale;
+  const dx = box.x + (box.w - w) / 2 + crop.ox;
+  const dy = box.y + (box.h - h) / 2 + crop.oy;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(box.x, box.y, box.w, box.h);
+  ctx.clip();
+  ctx.drawImage(img, dx, dy, w, h);
+  ctx.restore();
+}
+
+// 把当前卡片内裁剪结果导出为 3:4 裁剪图
+function commitCrop() {
+  const img = state.crop.img;
+  if (!img) return;
+  const cw = 420, ch = 560;
+  const cv = document.createElement('canvas');
+  cv.width = cw; cv.height = ch;
+  const ctx = cv.getContext('2d');
+  const box = { x: 0, y: 0, w: cw, h: ch };
+  drawCroppedPhoto(ctx, img, state.crop, box);
+  state.photo = cv;
+  state.photoDataUrl = cv.toDataURL('image/jpeg', 0.82);
+}
+
+// 选照片后：直接进入卡片内裁剪，照片立即显示在卡片上
+function loadIntoCropper(img) {
+  state.crop.img = img;
+  state.crop.scale = 1;
+  state.crop.ox = 0;
+  state.crop.oy = 0;
+  state.crop.confirmed = false;
+  $('photoEditor').hidden = false;
+  renderEditorCanvas();
+}
+
+// 卡片照片框内拖动调整位置
+cardCanvas.addEventListener('pointerdown', (e) => {
+  if (!state.crop.img || !pointInPhotoBox(e)) return;
+  state.crop.dragging = true;
+  state.crop.moved = false;
+  state.crop.sx = e.clientX - state.crop.ox;
+  state.crop.sy = e.clientY - state.crop.oy;
+  cardCanvas.setPointerCapture(e.pointerId);
+});
+cardCanvas.addEventListener('pointermove', (e) => {
+  if (!state.crop.dragging) return;
+  const rect = cardCanvas.getBoundingClientRect();
+  const k = 1580 / rect.width; // CSS 像素 -> 画布坐标
+  const nx = (e.clientX - state.crop.sx) * k;
+  const ny = (e.clientY - state.crop.sy) * k;
+  if (Math.abs(nx - state.crop.ox) + Math.abs(ny - state.crop.oy) > 2) state.crop.moved = true;
+  state.crop.ox = nx;
+  state.crop.oy = ny;
+  renderEditorCanvas();
+});
+function endDrag() { state.crop.dragging = false; }
+cardCanvas.addEventListener('pointerup', endDrag);
+cardCanvas.addEventListener('pointercancel', endDrag);
+
+// 滚轮缩放，范围 1..3
+cardCanvas.addEventListener('wheel', (e) => {
+  if (!state.crop.img || !pointInPhotoBox(e)) return;
+  e.preventDefault();
+  const next = Math.min(3, Math.max(1, state.crop.scale + (e.deltaY < 0 ? 0.08 : -0.08)));
+  if (Math.abs(next - state.crop.scale) > 0.001) state.crop.moved = true;
+  state.crop.scale = next;
+  renderEditorCanvas();
+}, { passive: false });
+
+// 双击照片框更换照片（原站行为）
+cardCanvas.addEventListener('dblclick', (e) => {
+  if (pointInPhotoBox(e)) photoInput.click();
+});
+
+// 单击照片框：无照片时选择照片；拖动后不触发（避免调整位置时误弹选图）
+cardCanvas.addEventListener('click', (e) => {
+  if (!pointInPhotoBox(e)) return;
+  if (state.crop.moved) { state.crop.moved = false; return; }
+  photoInput.click();
 });
 
 photoInput.addEventListener('change', (e) => {
@@ -489,30 +535,42 @@ photoInput.addEventListener('change', (e) => {
   const reader = new FileReader();
   reader.onload = () => {
     const img = new Image();
-    img.onload = () => openCropper(img);
+    img.onload = () => loadIntoCropper(img);
     img.src = reader.result;
   };
   reader.readAsDataURL(file);
   photoInput.value = '';
 });
 
-$('consent').addEventListener('change', updateGenerateButton);
-function updateGenerateButton() {
-  $('generateBtn').disabled = !(state.photo && $('consent').checked);
-}
+// 「确认」按钮：先要授权，未授权弹授权框；授权后生成保护预览
+$('confirmCropBtn').addEventListener('click', () => {
+  if (!state.crop.img) { toast('请先选择照片'); return; }
+  if (!$('consent').checked) { authDialog.showModal(); return; }
+  doGenerate();
+});
+
+$('authAgree').addEventListener('click', () => {
+  $('consent').checked = true;
+  authDialog.close();
+  doGenerate();
+});
+$('authBack').addEventListener('click', () => authDialog.close());
 
 /* ---------------- 生成 / 支付 / 下载 ---------------- */
 
-$('generateBtn').addEventListener('click', async () => {
+async function doGenerate() {
   clearError();
-  if (!state.character || !state.photo || !$('consent').checked) {
+  if (!state.character || !state.crop.img || !$('consent').checked) {
     showError('请先选择照片并确认授权');
     return;
   }
-  const btn = $('generateBtn');
+  const btn = $('confirmCropBtn');
   btn.disabled = true;
-  btn.textContent = '生成中…';
+  const oldText = btn.textContent;
+  btn.textContent = '上传并生成中…';
   try {
+    commitCrop();
+    await new Promise((r) => setTimeout(r, 350));
     const preview = makePreviewDataUrl(state.character, state.photo);
     const id = Date.now().toString(16) + Math.random().toString(16).slice(2, 10);
     const order = {
@@ -539,10 +597,10 @@ $('generateBtn').addEventListener('click', async () => {
   } catch (e) {
     showError(e.message || '生成失败');
   } finally {
-    btn.textContent = '生成保护预览';
-    updateGenerateButton();
+    btn.disabled = false;
+    btn.textContent = oldText;
   }
-});
+}
 
 $('payBtn').addEventListener('click', async () => {
   if (!state.order) return;
@@ -659,6 +717,144 @@ document.querySelectorAll('.nav-button').forEach((btn) => {
 
 $('toastClose').addEventListener('click', () => { $('toast').hidden = true; });
 document.querySelector('.SRpesq_trigger').addEventListener('click', () => toast('本静态版所有数据保存在你的浏览器本地'));
+
+/* ---------------- GitHub OAuth 登录（PKCE + 服务端中转） ---------------- */
+const OAUTH_USER_KEY = 'roamcard_github_user_v1';
+const PKCE_STATE_KEY = 'roamcard_oauth_pkce_v1';
+
+function b64url(buf) {
+  const bytes = new Uint8Array(buf);
+  let s = '';
+  for (const b of bytes) s += String.fromCharCode(b);
+  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+async function pkceChallenge(verifier) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
+  return b64url(digest);
+}
+
+function randomVerifier() {
+  const arr = crypto.getRandomValues(new Uint8Array(32));
+  return b64url(arr.buffer);
+}
+
+function renderUser(user) {
+  if (user) {
+    $('userAvatar').src = user.avatar_url || '';
+    $('userName').textContent = user.name || user.login;
+    $('userName').href = user.html_url || ('https://github.com/' + user.login);
+    $('userPanel').hidden = false;
+    $('githubLoginBtn').hidden = true;
+  } else {
+    $('userPanel').hidden = true;
+    $('githubLoginBtn').hidden = false;
+  }
+}
+
+function loadUser() {
+  try {
+    const raw = localStorage.getItem(OAUTH_USER_KEY);
+    if (!raw) return null;
+    const u = JSON.parse(raw);
+    return u && u.login ? u : null;
+  } catch (_) { return null; }
+}
+
+async function startGithubLogin() {
+  let cfg;
+  try {
+    const r = await fetch('/api/oauth/config', { cache: 'no-store' });
+    if (!r.ok) throw new Error('config ' + r.status);
+    cfg = await r.json();
+  } catch (_) {
+    toast('当前部署未启用 GitHub 登录，请使用带 OAuth 服务的版本');
+    return;
+  }
+  if (!cfg.enabled || !cfg.client_id) {
+    toast('GitHub 登录尚未配置完成');
+    return;
+  }
+
+  const verifier = randomVerifier();
+  const state = randomVerifier();
+  const challenge = await pkceChallenge(verifier);
+  sessionStorage.setItem(PKCE_STATE_KEY, JSON.stringify({
+    verifier, state, ts: Date.now(),
+  }));
+
+  const redirectUri = location.origin + location.pathname;
+  const params = new URLSearchParams({
+    client_id: cfg.client_id,
+    redirect_uri: redirectUri,
+    state,
+    code_challenge: challenge,
+    code_challenge_method: 'S256',
+    scope: 'read:user',
+    allow_signup: 'true',
+  });
+  location.href = 'https://github.com/login/oauth/authorize?' + params.toString();
+}
+
+async function handleOAuthCallback() {
+  const qs = new URLSearchParams(location.search);
+  const code = qs.get('code');
+  const state = qs.get('state');
+  const err = qs.get('error');
+  if (!code && !err) return; // 普通访问，不是回调
+
+  // 无论成功失败，先把 code/state 从地址栏抹掉
+  history.replaceState(null, '', location.pathname);
+
+  if (err) {
+    toast('GitHub 授权被取消或失败：' + err);
+    return;
+  }
+
+  let saved;
+  try { saved = JSON.parse(sessionStorage.getItem(PKCE_STATE_KEY) || 'null'); }
+  catch (_) { saved = null; }
+
+  if (!saved || !saved.verifier || (state && state !== saved.state)) {
+    toast('登录校验失败（state 不匹配），请重试');
+    return;
+  }
+  sessionStorage.removeItem(PKCE_STATE_KEY);
+
+  toast('正在完成登录…');
+  try {
+    const r = await fetch('/api/oauth/callback', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        code,
+        state,
+        code_verifier: saved.verifier,
+        redirect_uri: location.origin + location.pathname,
+      }),
+    });
+    const data = await r.json();
+    if (!r.ok || data.error) {
+      throw new Error(data.message || data.error || ('HTTP ' + r.status));
+    }
+    localStorage.setItem(OAUTH_USER_KEY, JSON.stringify(data));
+    renderUser(data);
+    toast('已使用 GitHub 账号 ' + data.login + ' 登录');
+  } catch (e) {
+    toast('登录失败：' + e.message);
+  }
+}
+
+$('githubLoginBtn').addEventListener('click', startGithubLogin);
+$('logoutBtn').addEventListener('click', () => {
+  localStorage.removeItem(OAUTH_USER_KEY);
+  renderUser(null);
+  toast('已退出登录');
+});
+
+// 启动时：先恢复登录态，再处理 OAuth 回调
+renderUser(loadUser());
+handleOAuthCallback();
 
 /* ---------------- 启动 ---------------- */
 newCharacter();
