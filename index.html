@@ -133,8 +133,8 @@
     <details><summary>什么时候上传照片？</summary><p>选择照片后先在浏览器本地调整裁剪。只有在你明确授权并确认裁剪后，照片才会上传用于生成卡片。仅选择文件不会自动上传。</p></details>
     <details><summary>付款前可以看到什么？</summary><p>生成成功后，付款前仅显示模糊、水印保护预览，不提供清晰完整成品。服务端确认付款后，当前订单页可下载 PNG 原件。</p></details>
     <details><summary>下载的格式和尺寸是什么？</summary><p>新生成成品为 1740 × 2240 像素的完整双卡画布 PNG，每张卡片为 1580 × 1000 像素，上下居中排列；既有订单以原始文件为准。原件保留虚构角色与非有效证件说明，不叠加付款前的预览保护水印。</p></details>
-    <details><summary>是否需要注册账号？</summary><p>本复刻版为本地演示，不需要注册。订单保存在本机浏览器中，可在「付款与下载」页查看。</p></details>
-    <details><summary>照片会被保存或发送给第三方图像服务吗？</summary><p>服务器不会持久保存独立上传照片，也不把照片发送给第三方图像服务；但合成卡片与预览仍含肖像，会作为订单结果私有暂存。到期结果由服务器清理任务删除。</p></details>
+    <details><summary>是否需要注册账号？</summary><p>使用GitHub账号登录。订单依赖当前登录会话；登录后在订单页完成付款与下载。登录后可以查看历史订单列表。</p></details>
+    <details><summary>照片会被保存或发送给第三方图像服务吗？</summary><p>服务器不会持久保存独立上传照片，也不把照片发送给第三方图像服务；但合成卡片与预览仍含肖像，会作为订单结果私有暂存。到期结果由服务器清自动删除，清理任务未启用前不承诺自动删除。</p></details>
   </section>
 
   <footer class="ijUEgG_footer"><a href="mailto:support@seekmorrow.com">support@seekmorrow.com</a></footer>
@@ -152,7 +152,20 @@
   </div>
 </dialog>
 
-<button class="SRpesq_trigger" type="button" aria-label="意见反馈" title="意见反馈">💬</button>
+<button class="SRpesq_trigger" type="button" aria-label="意见反馈" title="意见反馈" aria-haspopup="dialog" aria-controls="feedbackDialog" aria-expanded="false">
+  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M19 15.5a3 3 0 0 1-3 3H9l-4 3v-5A3 3 0 0 1 3 13.7V7a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3v8.5Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"></path><path d="M7 9h8M7 13h5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"></path></svg>
+</button>
+
+<dialog id="feedbackDialog" class="SRpesq_dialog" aria-labelledby="feedbackTitle" aria-describedby="feedbackPurpose">
+  <form class="SRpesq_form" method="dialog">
+    <div class="SRpesq_heading">
+      <h2 id="feedbackTitle">意见反馈</h2>
+      <button class="SRpesq_close" type="button" id="feedbackClose">关闭</button>
+    </div>
+    <p id="feedbackPurpose" class="SRpesq_hint">反馈需登录 GitHub。提交会记录你的 GitHub 账户信息，仅管理员可见；联系方式选填。</p>
+    <p class="SRpesq_hint" role="status" id="feedbackStatus">正在确认登录状态…</p>
+  </form>
+</dialog>
 
 <div id="toast" class="dpyMdW_toast" hidden><span class="dpyMdW_icon">i</span><span id="toastText"></span><button type="button" id="toastClose">×</button></div>
 

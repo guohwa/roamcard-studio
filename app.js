@@ -737,7 +737,19 @@ document.querySelectorAll('.nav-button').forEach((btn) => {
 });
 
 $('toastClose').addEventListener('click', () => { $('toast').hidden = true; });
-document.querySelector('.SRpesq_trigger').addEventListener('click', () => toast('本静态版所有数据保存在你的浏览器本地'));
+
+/* ---------------- 意见反馈弹窗（对齐原站） ---------------- */
+const feedbackDialog = $('feedbackDialog');
+const feedbackStatus = $('feedbackStatus');
+document.querySelector('.SRpesq_trigger').addEventListener('click', () => {
+  let user = null;
+  try { user = JSON.parse(localStorage.getItem('roamcard_github_user_v1') || 'null'); } catch (_) {}
+  feedbackStatus.textContent = user
+    ? '已使用 GitHub 账号 ' + (user.login || user.name || '') + ' 登录，可提交反馈。'
+    : '反馈需登录 GitHub。请先点击右上角「GitHub 登录」。';
+  feedbackDialog.showModal();
+});
+$('feedbackClose').addEventListener('click', () => feedbackDialog.close());
 
 /* ---------------- GitHub OAuth 登录（PKCE + 服务端中转） ---------------- */
 const OAUTH_USER_KEY = 'roamcard_github_user_v1';
