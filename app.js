@@ -28,8 +28,20 @@ const cardCanvas = $('cardCanvas');
 const photoInput = $('photoInput');
 const authDialog = $('authDialog');
 
+// 原站水印图（服务端 /api/card-background/watermark 的本地化副本，632×400 透明底 RGBA）
+// 用真实图片铺满卡片，视觉与官方 100% 一致；加载失败时回退到 canvas 文字水印。
+const watermarkImg = new Image();
+let watermarkReady = false;
+watermarkImg.onload = () => {
+  watermarkReady = true;
+  if (state.character) renderEditorCanvas();
+};
+watermarkImg.onerror = () => { watermarkReady = false; };
+watermarkImg.src = 'watermark-zh.png';
+
 // 卡片内照片框（绘制坐标系 1580×1000 中的位置，与 drawCardFace 一致）
-const PHOTO_BOX = { x: 64, y: 226, w: 420, h: 560, r: 18 };
+// 原站 .bso5iq_photoSlot: aspect-ratio 3/4, border-radius 24% (≈100px on 420w), 绿描边 #39756f
+const PHOTO_BOX = { x: 64, y: 226, w: 420, h: 560, r: 100 };
 
 /* ---------------- 提示 ---------------- */
 
@@ -230,32 +242,33 @@ function drawCardFace(ctx, c, photo, x, y, w, h) {
   drawEmblem(ctx, 150, 92, 56);
 
   ctx.save();
-  roundRect(ctx, 64, 226, 420, 560, 18);
-  ctx.fillStyle = '#fff';
+  roundRect(ctx, 64, 226, 420, 560, 100);
+  ctx.fillStyle = '#f7faf9';
   ctx.fill();
   ctx.clip();
   if (photo) {
     ctx.drawImage(photo, 64, 226, 420, 560);
   } else {
-    ctx.fillStyle = '#fff';
+    ctx.fillStyle = '#f7faf9';
     ctx.fillRect(64, 226, 420, 560);
-    ctx.fillStyle = '#6fae8d';
+    ctx.fillStyle = '#6d9992';
     ctx.beginPath();
     ctx.arc(274, 430, 62, 0, Math.PI * 2);
     ctx.fill();
     ctx.beginPath();
     ctx.ellipse(274, 600, 130, 90, 0, Math.PI, 0);
     ctx.fill();
-    ctx.fillStyle = '#52717a';
+    ctx.fillStyle = '#174d49';
     ctx.font = '600 22px "Segoe UI","Microsoft YaHei",Arial,sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText('点击选择照片', 274, 710);
     ctx.textAlign = 'left';
   }
   ctx.restore();
-  ctx.strokeStyle = 'rgba(23,102,120,.35)';
+  // 原站 .bso5iq_photoSlot: 绿描边 #39756f + 内白圈 4px
+  ctx.strokeStyle = '#39756f';
   ctx.lineWidth = 3;
-  roundRect(ctx, 64, 226, 420, 560, 18);
+  roundRect(ctx, 64, 226, 420, 560, 100);
   ctx.stroke();
 
   ctx.save();
@@ -351,11 +364,19 @@ function makeFullCanvas(character, photo) {
 }
 
 function drawWatermarks(ctx, w, h, dense = true) {
+  // 优先使用原站真实水印图（透明底，铺满卡片），视觉与官方完全一致
+  if (watermarkReady && watermarkImg.complete && watermarkImg.naturalWidth) {
+    ctx.save();
+    ctx.drawImage(watermarkImg, 0, 0, w, h);
+    ctx.restore();
+    return;
+  }
+  // 回退：图片未加载时用 canvas 文字水印
   ctx.save();
   ctx.translate(w / 2, h / 2);
   ctx.rotate(-Math.PI / 5.2);
   ctx.font = `600 ${dense ? 34 : 40}px "Segoe UI","Microsoft YaHei",Arial,sans-serif`;
-  ctx.fillStyle = dense ? 'rgba(255,255,255,.42)' : 'rgba(255,255,255,.55)';
+  ctx.fillStyle = dense ? 'rgba(213,213,213,.55)' : 'rgba(213,213,213,.7)';
   ctx.textAlign = 'center';
   const stepX = dense ? 380 : 450;
   const stepY = dense ? 150 : 190;
@@ -363,7 +384,7 @@ function drawWatermarks(ctx, w, h, dense = true) {
   for (let y = -span; y <= span; y += stepY) {
     const offset = (Math.round(y / stepY) % 2) * (stepX / 2);
     for (let x = -span; x <= span; x += stepX) {
-      ctx.fillText('仅作娱乐用途，非有效证件', x + offset, y);
+      ctx.fillText('非有效证件 · 仅作娱乐用途', x + offset, y);
     }
   }
   ctx.restore();
@@ -392,9 +413,9 @@ function renderEditorCanvas() {
   tmp.width = 1580;
   tmp.height = 1000;
 
-  // 底图：不含照片，整体轻微模糊（保护底图），与原站一致
+  // 底图：不含照片，整体模糊（保护底图），与原站重度模糊一致
   drawCardFace(tmp.getContext('2d'), state.character, null, 0, 0, 1580, 1000);
-  ctx.filter = 'blur(1.2px)';
+  ctx.filter = 'blur(6px)';
   ctx.drawImage(tmp, 0, 0);
   ctx.filter = 'none';
 
@@ -405,7 +426,7 @@ function renderEditorCanvas() {
     ctx.clip();
     drawCroppedPhoto(ctx, state.crop.img, state.crop, PHOTO_BOX);
     ctx.restore();
-    ctx.strokeStyle = 'rgba(23,102,120,.35)';
+    ctx.strokeStyle = '#39756f';
     ctx.lineWidth = 3;
     roundRect(ctx, PHOTO_BOX.x, PHOTO_BOX.y, PHOTO_BOX.w, PHOTO_BOX.h, PHOTO_BOX.r);
     ctx.stroke();

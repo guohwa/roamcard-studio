@@ -39,7 +39,7 @@
     <section class="_7Luw2q_stage">
       <div class="preview-top">
         <span>编辑预览 · 保护底图</span>
-        <span class="subtle" id="previewState">尚未生成</span>
+        <span class="subtle" id="previewState"></span>
       </div>
 
       <canvas id="cardCanvas" width="1580" height="1000" aria-label="驾照卡片预览"></canvas>
@@ -47,11 +47,6 @@
       <div class="photo-editor" id="photoEditor" hidden>
         <input type="file" id="photoInput" accept="image/jpeg,image/png,image/webp" hidden>
         <button type="button" class="secondary confirm-crop" id="confirmCropBtn" title="拖动照片调整位置，滚轮缩放，双击更换照片">确认</button>
-      </div>
-
-      <div class="preview-bottom">
-        <span class="icon-small">i</span>
-        <p>卡片展示的是虚构角色资料。照片在浏览器本地裁剪，确认授权后才会用于生成。</p>
       </div>
 
       <div id="generatedBox" class="generated-box" hidden>
@@ -69,8 +64,6 @@
     </section>
 
     <form id="editorPanel" class="_7Luw2q_actions" autocomplete="off">
-      <h2>角色资料</h2>
-
       <label for="region">地区</label>
       <select id="region">
         <option value="id">印度尼西亚</option>
