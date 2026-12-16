@@ -289,51 +289,36 @@ label.consent {
 .badge.paid { background: #e8f6ef; color: var(--ocean); }
 
 /* ---------- 说明区 ---------- */
-.ijUEgG_content { max-width: 1120px; margin: 0 auto; padding: 20px 32px 60px; color: #222; }
-.ijUEgG_content #about { padding-top: 36px; border-top: 1px solid #eee; }
-.ijUEgG_content h1 { font-size: 28px; letter-spacing: -.8px; margin: 0 0 14px; }
-.ijUEgG_content h2 { font-size: 20px; margin: 0 0 18px; }
-.ijUEgG_content p { color: #666; margin: 0 0 14px; }
+.ijUEgG_content { max-width: 1120px; margin: 0 auto; padding: 24px 32px 56px; color: #222; }
+/* 原站：4 个直接子元素统一 border-top 1px #ddd + padding 28px 0（footer 24px 0），margin 0 */
+.ijUEgG_content > div,
+.ijUEgG_content > section,
+.ijUEgG_content > footer { margin: 0; padding: 28px 0; border-top: 1px solid #ddd; }
+.ijUEgG_content > footer { padding: 24px 0; }
+.ijUEgG_content h1 { font-size: 28px; line-height: 36.4px; letter-spacing: -1.1px; margin: 0 0 16px; }
+.ijUEgG_content h2 { font-size: 22px; line-height: 33px; margin: 0 0 20px; }
+.ijUEgG_content p { color: #666; font-size: 15px; line-height: 27px; margin: 0 0 16px; }
+/* 原站首屏说明段落宽 663px（非通栏），第二段因此折为两行 */
+.ijUEgG_content #about p { max-width: 663px; }
 .ijUEgG_notice {
-  padding-left: 12px;
+  padding-left: 16px;
   border-left: 3px solid var(--accent);
   color: #666;
-  font-size: 13px;
 }
-.ijUEgG_content section { margin-top: 46px; }
 .ijUEgG_steps {
-  list-style: none;
-  counter-reset: step;
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 36px;
-  padding: 0;
-  margin: 0;
+  gap: 32px;
+  margin: 15px 0;
+  padding: 0 0 0 22px;
 }
-.ijUEgG_steps li { counter-increment: step; }
-.ijUEgG_steps li::before {
-  content: counter(step, decimal-leading-zero);
-  display: block;
-  color: var(--accent);
-  font-size: 13px;
-  font-weight: 700;
-  margin-bottom: 6px;
-}
-.ijUEgG_steps h3 { font-size: 15px; margin: 0 0 8px; }
-.ijUEgG_steps p { font-size: 13px; line-height: 1.7; }
-#faq details { border-bottom: 1px solid #eee; }
-#faq summary {
-  list-style: none;
-  padding: 15px 0;
-  cursor: pointer;
-  font-size: 14px;
-  font-weight: 600;
-}
-#faq summary::-webkit-details-marker { display: none; }
-#faq summary::before { content: "▸"; color: var(--ocean); margin-right: 8px; }
-#faq details[open] summary::before { content: "▾"; }
-#faq details p { font-size: 13px; padding: 0 0 15px 22px; margin: 0; line-height: 1.7; }
-.ijUEgG_footer { margin-top: 46px; padding-top: 20px; border-top: 1px solid #eee; font-size: 12px; color: #666; }
+.ijUEgG_steps h3 { font-size: 16px; line-height: 24px; margin: 0 0 8px; }
+.ijUEgG_steps p { font-size: 15px; line-height: 27px; }
+/* 原站 FAQ：details padding 16px 0 + border-top #ddd；summary 原生标记 15px/24px；展开 p margin-top 12px、无内边距 */
+#faq details { padding: 16px 0; border-top: 1px solid #ddd; }
+#faq summary { padding: 0; cursor: pointer; font-size: 15px; line-height: 24px; font-weight: 600; }
+#faq details p { color: #666; font-size: 15px; line-height: 27px; margin: 12px 0 0; padding: 0; }
+.ijUEgG_footer { font-size: 14px; line-height: 21px; color: #222; }
 .ijUEgG_footer a { text-decoration: underline; text-underline-offset: 3px; }
 
 /* ---------- 弹窗 ---------- */
