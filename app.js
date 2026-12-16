@@ -760,9 +760,29 @@ function randomVerifier() {
   return b64url(arr.buffer);
 }
 
+// 头像兜底：GitHub 头像 CDN 在国内常被阻断（HTTP 000），加载失败时用首字母本地生成图，保证始终有图标
+function avatarFallback(login) {
+  const letter = String(login || 'U').trim().charAt(0).toUpperCase() || 'U';
+  const size = 96;
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = size;
+  const c = cv.getContext('2d');
+  c.fillStyle = '#176678';
+  c.fillRect(0, 0, size, size);
+  c.fillStyle = '#fff';
+  c.font = '700 48px "Segoe UI",Arial,sans-serif';
+  c.textAlign = 'center';
+  c.textBaseline = 'middle';
+  c.fillText(letter, size / 2, size / 2 + 2);
+  return cv.toDataURL('image/png');
+}
+
 function renderUser(user) {
   if (user) {
-    $('userAvatar').src = user.avatar_url || '';
+    const avatar = $('userAvatar');
+    // 先挂 onerror，CDN 不通时立即切到首字母头像，避免出现裂图/空白
+    avatar.onerror = () => { avatar.onerror = null; avatar.src = avatarFallback(user.login); };
+    avatar.src = user.avatar_url || avatarFallback(user.login);
     $('userName').textContent = user.name || user.login;
     $('userName').href = user.html_url || ('https://github.com/' + user.login);
     $('userPanel').hidden = false;
