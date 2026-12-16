@@ -8,6 +8,8 @@ const state = {
   photo: null,        // HTMLCanvasElement 3:4 裁剪结果
   photoDataUrl: null, // 裁剪后小图（存订单用）
   order: null,
+  photoHover: false,  // 鼠标悬停在空照片占位区（还原原站 :hover 高亮）
+  pointerOver: false, // 鼠标是否在照片框内（切换 pointer 光标）
   // 卡片内就地裁剪状态（与原站一致）
   crop: {
     img: null,        // 原始图片 Image
@@ -406,6 +408,59 @@ function makePreviewDataUrl(character, photo) {
   return cv.toDataURL('image/png');
 }
 
+// 空照片占位区：按原站 .bso5iq_photoButton.bso5iq_emptyPhoto 的 CSS 逐项还原
+//   background:#f7faf9; border:2px solid #39756f; border-radius:24%; box-shadow:inset 0 0 0 4px #fff
+//   hover: background:#edf5f2; border-color:#174d49
+//   svg: fill #6d9992, width 48%, max-height 42%, 文字 #174d49
+// 必须画在模糊底图与真实水印之上，保持清晰可点（原站该区域是独立 DOM 按钮，不被模糊/水印淹没）
+function drawPhotoPlaceholder(ctx, hover) {
+  const { x, y, w, h, r } = PHOTO_BOX;
+  const bw = 5;    // 2px 边框（画布坐标 1580 基准，显示缩放约 2.35 倍）
+  const ring = 9;  // 4px 内白圈
+  const border = hover ? '#174d49' : '#39756f';
+  const bg = hover ? '#edf5f2' : '#f7faf9';
+
+  ctx.save();
+  roundRect(ctx, x, y, w, h, r);
+  ctx.fillStyle = border;
+  ctx.fill();
+  roundRect(ctx, x + bw, y + bw, w - 2 * bw, h - 2 * bw, r - bw);
+  ctx.fillStyle = '#ffffff';
+  ctx.fill();
+  const inX = x + bw + ring, inY = y + bw + ring;
+  const inW = w - 2 * (bw + ring), inH = h - 2 * (bw + ring);
+  roundRect(ctx, inX, inY, inW, inH, r - bw - ring);
+  ctx.fillStyle = bg;
+  ctx.fill();
+
+  // 人形图标：原站 svg viewBox 0 0 100 120，circle(50,40,19) + path M17 110V93c0-38 66-38 66 0v17
+  const ih = Math.min(inH * 0.42, inW * 0.48 * 1.2);
+  const iw = ih / 1.2;
+  const gap = 26;
+  const textSize = 26;
+  const textH = textSize * 1.4;
+  const totalH = ih + gap + textH;
+  const top = y + (h - totalH) / 2;
+  const ix = x + (w - iw) / 2;
+
+  ctx.save();
+  ctx.translate(ix, top);
+  ctx.scale(iw / 100, ih / 120);
+  ctx.fillStyle = '#6d9992';
+  ctx.beginPath();
+  ctx.arc(50, 40, 19, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fill(new Path2D('M17 110V93c0-38 66-38 66 0v17'));
+  ctx.restore();
+
+  ctx.fillStyle = '#174d49';
+  ctx.font = '400 ' + textSize + 'px "Segoe UI","Microsoft YaHei",Arial,sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('点击选择照片', x + w / 2, top + ih + gap + textH / 2);
+  ctx.restore();
+}
+
 function renderEditorCanvas() {
   const ctx = cardCanvas.getContext('2d');
   ctx.clearRect(0, 0, 1580, 1000);
@@ -434,6 +489,9 @@ function renderEditorCanvas() {
 
   // 水印盖在最上层，与原站"仅作娱乐用途，非有效证件"斜向铺满一致
   drawWatermarks(ctx, 1580, 1000, true);
+
+  // 未选照片：占位区画在水印之上、清晰可见（在模糊底图里画会被糊掉，用户看不出可点）
+  if (!state.crop.img) drawPhotoPlaceholder(ctx, state.photoHover);
 }
 
 /* ---------------- 角色与表单 ---------------- */
@@ -513,6 +571,17 @@ cardCanvas.addEventListener('pointerdown', (e) => {
   cardCanvas.setPointerCapture(e.pointerId);
 });
 cardCanvas.addEventListener('pointermove', (e) => {
+  // 悬停照片框：切 pointer 光标；空照片时高亮占位区（原站 :hover 效果）
+  const over = pointInPhotoBox(e);
+  if (over !== state.pointerOver) {
+    state.pointerOver = over;
+    cardCanvas.style.cursor = over ? 'pointer' : '';
+  }
+  const hover = over && !state.crop.img;
+  if (hover !== state.photoHover) {
+    state.photoHover = hover;
+    if (!state.crop.dragging) renderEditorCanvas();
+  }
   if (!state.crop.dragging) return;
   const rect = cardCanvas.getBoundingClientRect();
   const k = 1580 / rect.width; // CSS 像素 -> 画布坐标
@@ -522,6 +591,14 @@ cardCanvas.addEventListener('pointermove', (e) => {
   state.crop.ox = nx;
   state.crop.oy = ny;
   renderEditorCanvas();
+});
+cardCanvas.addEventListener('pointerleave', () => {
+  state.pointerOver = false;
+  cardCanvas.style.cursor = '';
+  if (state.photoHover) {
+    state.photoHover = false;
+    renderEditorCanvas();
+  }
 });
 function endDrag() { state.crop.dragging = false; }
 cardCanvas.addEventListener('pointerup', endDrag);
