@@ -672,6 +672,13 @@ $('downloadLink').addEventListener('click', async (e) => {
 
 async function loadOrdersView() {
   const box = $('orderList');
+  const user = loadUser();
+  $('orderPanel').hidden = !user;
+  $('ordersEmpty').hidden = !!user;
+  if (!user) {
+    box.innerHTML = '';
+    return;
+  }
   const orders = loadOrders();
   if (!orders.length) {
     box.innerHTML = '<p class="subtle" style="margin-top:24px">暂无订单。先在「制作卡片」页生成一张保护预览。</p>';
@@ -731,7 +738,10 @@ document.querySelectorAll('.nav-button').forEach((btn) => {
     $('studioView').hidden = orders;
     $('ordersView').hidden = !orders;
     document.querySelector('.ijUEgG_content').hidden = orders;
-    if (orders) loadOrdersView();
+    if (orders) {
+      loadOrdersView();
+      if (!loadUser()) toast('请先使用 GitHub 登录');
+    }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   });
 });
@@ -742,11 +752,12 @@ $('toastClose').addEventListener('click', () => { $('toast').hidden = true; });
 const feedbackDialog = $('feedbackDialog');
 const feedbackStatus = $('feedbackStatus');
 document.querySelector('.SRpesq_trigger').addEventListener('click', () => {
-  let user = null;
-  try { user = JSON.parse(localStorage.getItem('roamcard_github_user_v1') || 'null'); } catch (_) {}
-  feedbackStatus.textContent = user
-    ? '已使用 GitHub 账号 ' + (user.login || user.name || '') + ' 登录，可提交反馈。'
-    : '反馈需登录 GitHub。请先点击右上角「GitHub 登录」。';
+  const user = loadUser();
+  if (!user) {
+    toast('请先使用 GitHub 登录');
+    return;
+  }
+  feedbackStatus.textContent = '已使用 GitHub 账号 ' + (user.login || user.name || '') + ' 登录，可提交反馈。';
   feedbackDialog.showModal();
 });
 $('feedbackClose').addEventListener('click', () => feedbackDialog.close());
@@ -803,6 +814,7 @@ function renderUser(user) {
     $('userPanel').hidden = true;
     $('githubLoginBtn').hidden = false;
   }
+  if ($('ordersView') && !$('ordersView').hidden) loadOrdersView();
 }
 
 function loadUser() {
@@ -899,6 +911,7 @@ async function handleOAuthCallback() {
 }
 
 $('githubLoginBtn').addEventListener('click', startGithubLogin);
+$('ordersLoginBtn').addEventListener('click', startGithubLogin);
 $('logoutBtn').addEventListener('click', () => {
   localStorage.removeItem(OAUTH_USER_KEY);
   renderUser(null);

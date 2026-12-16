@@ -100,9 +100,13 @@
 
 <!-- ============ 付款与下载视图 ============ -->
 <main id="ordersView" class="view studio-view" aria-label="付款与下载" hidden>
-  <div class="order-panel">
+  <div id="ordersEmpty" hidden style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;min-height:calc(100vh - 148px);text-align:center;">
+    <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#222" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"></rect><path d="M3 9.5h18"></path></svg>
+    <p style="margin:0;color:#666;font-size:13px;">登录后查看你的订单</p>
+    <button type="button" id="ordersLoginBtn" class="secondary" style="min-height:40px;padding:8px 18px;font-size:13px;font-weight:500;border-color:#ddd;">GitHub 登录</button>
+  </div>
+  <div id="orderPanel" class="order-panel" hidden>
     <h2>付款与下载</h2>
-    <p class="subtle">本地演示：订单保存在本机，支付为模拟操作，不产生真实扣款。</p>
     <div id="orderList"></div>
   </div>
 </main>

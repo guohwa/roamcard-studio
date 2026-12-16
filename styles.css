@@ -33,7 +33,7 @@ header {
   justify-content: space-between;
   gap: 24px;
   border-bottom: 1px solid #ebebeb;
-  background: #fff;
+  background: transparent;
 }
 .brand {
   display: flex;
@@ -91,13 +91,14 @@ button:disabled { cursor: not-allowed; opacity: .6; }
 .studio-view { padding-top: 28px; padding-bottom: 32px; }
 ._7Luw2q_workspace {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 340px;
+  grid-template-columns: minmax(0, 1.55fr) minmax(320px, 1fr);
   align-items: start;
   gap: 32px;
 }
 ._7Luw2q_stage {
   min-width: 0;
-  padding: 26px 24px 20px;
+  /* 对齐原站 card-stage：上 32；左右 23（含 1px 边框后内宽 671.67 与原站一致）；下 46（原站 32 + 16px 空 photoControls） */
+  padding: 32px 23px 46px;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -107,7 +108,7 @@ button:disabled { cursor: not-allowed; opacity: .6; }
   align-items: baseline;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 14px;
+  margin-bottom: 12px;
   font-size: 13px;
 }
 .subtle { color: #666; font-size: 12px; }
@@ -178,47 +179,59 @@ button:disabled { cursor: not-allowed; opacity: .6; }
   width: 100%;
   min-height: 50px;
   padding: 12px;
-  margin-bottom: 20px;
+  margin-bottom: 19px;
   color: #222;
   background: #fff;
   border: 1px solid #bbb;
   border-radius: 8px;
 }
 ._7Luw2q_actions select:hover { border-color: var(--ocean); }
-._7Luw2q_actions .secondary, #randomBtn { width: 100%; }
-.divider { height: 1px; background: #eee; margin: 22px 0 18px; }
-.price-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.price-row strong { font-size: 22px; letter-spacing: -.3px; }
+/* 原站：首个 combobox 下间距 19px + KdrgnG_controls 上 padding 20px = 39px；第二个 combobox 到随机按钮 16px */
+#region { margin-bottom: 39px; }
+#gender { margin-bottom: 16px; }
+/* 原站：.editor-fields .secondary 为内联宽度按钮，min-height 46px / padding 10px 16px / 字号 15px */
+#randomBtn { width: auto; min-height: 46px; padding: 10px 16px; font-size: 15px; }
+/* 原站 wechat-purchase：margin-top 20 + border-top 1px #e4e8e7 + padding-top 4 + price margin-top 20 */
+.divider { height: 1px; background: #e4e8e7; margin: 20px 0 0; }
+.price-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 24px; padding: 18px 0 0; }
+.price-row strong { font-size: 20px; letter-spacing: -.3px; }
 .pill {
   display: inline-flex;
   white-space: nowrap;
-  padding: 6px 10px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface);
-  font-size: 12px;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 5px;
+  background: #f4f4f4;
+  font-size: 11px;
 }
-.price-note { margin: 6px 0 14px; }
+.price-note { margin: 6px 0 26px; }
+/* 原站 download-scope 段落：12px/1.8 */
+._7Luw2q_actions p.subtle:not(.price-note) { line-height: 1.8; margin: 12px 0; }
+/* 原站 provider-details：margin 12px 0 18px，无内边距/底色，12px/1.8，标题下划线 */
 .download-scope {
-  margin: 16px 0;
-  padding: 12px;
-  background: var(--surface);
-  border-radius: 8px;
+  margin: 12px 0 18px;
+  padding: 0;
+  background: none;
+  color: #4c5855;
   font-size: 12px;
   line-height: 1.8;
 }
-.download-scope summary { cursor: pointer; font-weight: 600; }
-.download-scope p { color: #666; font-size: 12px; margin: 10px 0 0; }
+.download-scope summary { cursor: pointer; font-weight: 400; text-decoration: underline; text-underline-offset: 3px; width: fit-content; }
+.download-scope p { color: #666; font-size: 12px; margin: 8px 0; }
+/* 原站 consent：margin 14px 0 + padding 12px + 1px 透明边框（与页面底色一致），12px/1.7 */
 label.consent {
   display: flex;
   align-items: flex-start;
   gap: 10px;
-  margin: 16px 0;
+  margin: 14px 0;
+  padding: 12px;
+  border: 1px solid transparent;
+  border-radius: 12px;
   font-size: 12px;
   font-weight: 400;
-  line-height: 1.6;
+  line-height: 1.7;
 }
-.consent input { width: 18px; height: 18px; flex: none; accent-color: var(--ocean); margin: 0; }
+.consent input { width: 18px; height: 18px; flex: none; accent-color: var(--ocean); margin: 4px 3px 3px 4px; }
 .ui-error { color: #a51a34; font-size: 13px; margin: 14px 0; }
 
 /* ---------- 按钮 ---------- */
@@ -276,7 +289,7 @@ label.consent {
 .badge.paid { background: #e8f6ef; color: var(--ocean); }
 
 /* ---------- 说明区 ---------- */
-.ijUEgG_content { max-width: 1280px; margin: 0 auto; padding: 20px 32px 60px; color: #222; }
+.ijUEgG_content { max-width: 1120px; margin: 0 auto; padding: 20px 32px 60px; color: #222; }
 .ijUEgG_content #about { padding-top: 36px; border-top: 1px solid #eee; }
 .ijUEgG_content h1 { font-size: 28px; letter-spacing: -.8px; margin: 0 0 14px; }
 .ijUEgG_content h2 { font-size: 20px; margin: 0 0 18px; }
