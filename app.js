@@ -1060,11 +1060,11 @@ function renderEditorCanvas() {
   drawSignature(ctx, state.character, bottom);
   drawValidUntil(ctx, state.character, bottom);
 
-  // 4) 未选照片：占位区先画（保持清晰可点），水印最后画在占位区之上（原站 watermarkOverlay z-index:2 在占位之上）
-  if (!state.crop.img) drawPhotoPlaceholder(ctx, state.photoHover);
-
-  // 5) 水印盖在最上层，与原站"仅作娱乐用途，非有效证件"斜向铺满一致
+  // 4) 水印铺在卡片底图/文字/照片之上
   drawWatermarks(ctx, 1580, 1000, true);
+
+  // 5) 未选照片：占位区（不透明白框）最后画，盖住水印，与原站一致（原站空占位框内完全干净，水印被框遮挡）
+  if (!state.crop.img) drawPhotoPlaceholder(ctx, state.photoHover);
 }
 
 /* ---------------- 角色与表单 ---------------- */
