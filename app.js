@@ -42,8 +42,9 @@ watermarkImg.onerror = () => { watermarkReady = false; };
 watermarkImg.src = 'watermark-zh.png';
 
 // 卡片内照片框（绘制坐标系 1580×1000 中的位置，与 drawCardFace 一致）
-// 原站 .bso5iq_photoSlot: aspect-ratio 3/4, border-radius 24% (≈100px on 420w), 绿描边 #39756f
-const PHOTO_BOX = { x: 64, y: 226, w: 420, h: 560, r: 100 };
+// 原站 .HD4bcG_region 实测（CDP）：left 1.1865% / top 36% / width 23.5% / height 49.5067%
+// 对应 1580×1000：x≈18.75 y=360 w≈371.3 h≈495.07；aspect-ratio 3/4，border-radius 24%（横向≈89px），绿描边 #39756f
+const PHOTO_BOX = { x: 18.75, y: 360, w: 371.3, h: 495.07, r: 89 };
 
 /* ---------------- 提示 ---------------- */
 
@@ -64,17 +65,24 @@ function clearError() { $('formError').hidden = true; }
 
 /* ---------------- 虚构角色生成（原后端逻辑，移至前端） ---------------- */
 
-const FIRST_M = ['SIPA', 'YODO', 'RIZKY', 'BAYU', 'AGUS', 'DWI', 'JOKO', 'HENDRA', 'RANGga', 'FARHAN', 'ARDHI', 'BAGAS', 'PRATAMA', 'NOVA', 'REZA', 'DONI', 'EKA', 'TEGUH', 'SLAMET', 'YUSUF', 'ALDI', 'RAFI', 'DIMAS', 'GILANG', 'AJI', 'BIMA', 'Cahyo', 'DENI', 'Fajar', 'Ganang'];
-const FIRST_F = ['RAYU', 'SARI', 'DEWI', 'PUTRI', 'NIA', 'RINA', 'AYU', 'MAYA', 'SITI', 'WATI', 'LARAS', 'MEGA', 'DINA', 'TUTI', 'ESTI', 'WULAN', 'PUSPITA', 'GITA', 'INTAN', 'LILI', 'NUR', 'RAHMA', 'SEKAR', 'TRI', 'WINDA', 'YANTI', 'ZILLA', 'AMELIA', 'BERNADETTE', 'CINDY'];
-const LAST = ['KEPU', 'PRATAMA', 'SANTOSO', 'WIDODO', 'NUGROHO', 'HARYANTO', 'KUSUMA', 'SETIAWAN', 'PERMANA', 'LESTARI', 'HUTAGALUNG', 'SIREGAR', 'MANIK', 'MARPAUNG', 'PANGARIBUAN', 'SITORUS', 'HASAN', 'KAMAL', 'RAMADHAN', 'MAULANA', 'FIRDAUS', 'NURDIN', 'SULAEMAN', 'HENDRAWAN', 'WINATA', 'KURNIAWAN', 'JAYA', 'LATIEF', 'ANSARI', 'BAHTIAR'];
-const AREAS = ['JAKARTA SELATAN', 'JAKARTA UTARA', 'JAKARTA BARAT', 'JAKARTA TIMUR', 'JAKARTA PUSAT', 'TEBET', 'PADEMANGAN', 'MENTENG', 'KEMANG', 'SENAYAN', 'TANAH ABANG', 'PANCORAN', 'KEBAYORAN', 'CILANDAK', 'MATRAMAN'];
-const STREETS = ['JL. MEHI MUJENO', 'JL. HAMODE KESESU BODON', 'JL. SUDIRMAN', 'JL. THAMRIN', 'JL. GATOT SUBROTO', 'JL. CABANG BUNGUR', 'JL. KEBON JERUK', 'JL. RAYA JOGLO', 'JL. CIPETE RAYA', 'JL. TEBET RAYA', 'JL. PATTIMURA', 'JL. MT HARYONO'];
-const JOBS = ['GURU', 'DESAINER', 'KARYAWAN', 'WIRASWASTA', 'PEGASI', 'DOKTER', 'AKUNTAN', 'TEKNISI', 'PENULIS', 'PENYANYI', 'SOPIR', 'BURUH', 'MANAJER', 'PENELITI', 'ARSITEK'];
-const POLICE = ['POLRES METRO TANGKOT', 'POLRES METRO JAKSEL', 'POLRES METRO JAKUT', 'POLRES METRO JAKBAR', 'POLRES METRO JAKTIM', 'POLRES METRO JAKPUS'];
+// 原站 /api/character-profile 实测规则：城市限定 5 个雅加达行政区，district 必须属于该 city
+const CITY_DISTRICTS = {
+  'JAKARTA SELATAN': ['CILANDAK', 'KEBAYORAN BARU', 'KEBAYORAN LAMA', 'MAMPANG PRAPATAN', 'PANCORAN', 'PASAR MINGGU', 'PESANGGRAHAN', 'SETIA BUDI', 'TEBET', 'JAGAKARSA'],
+  'JAKARTA BARAT': ['CENGKARENG', 'GROGOL PETAMBURAN', 'KALIDERES', 'KEBON JERUK', 'KEMBANGAN', 'PALMERAH', 'TAMBORA', 'TAMAN SARI'],
+  'JAKARTA PUSAT': ['CEMPAKA PUTIH', 'GAMBIR', 'JOHAR BARU', 'KEMAYORAN', 'MENTENG', 'SAWAH BESAR', 'SENEN', 'TANAH ABANG'],
+  'JAKARTA TIMUR': ['CAKUNG', 'CIPAYUNG', 'CIRACAS', 'DUREN SAWIT', 'JATINEGARA', 'KRAMAT JATI', 'MAKASAR', 'MATRAMAN', 'PASAR REBO', 'PULO GADUNG'],
+  'JAKARTA UTARA': ['CILINCING', 'KELAPA GADING', 'KOJA', 'PADEMANGAN', 'PENJARINGAN', 'TANJUNG PRIOK'],
+};
+// 原站 24 条真实样本中出现的职业（全大写）
+const OCCUPATIONS = ['GURU', 'PENULIS', 'PELAJAR / MAHASISWA', 'WIRASWASTA', 'DESAINER', 'PROGRAMMER', 'SENIMAN', 'KARYAWAN SWASTA'];
 const BLOOD = ['A', 'B', 'AB', 'O'];
+const ISSUED_BY = 'POLRES METRO TANGKOT';
+// 印尼式虚构音节池：用于拼姓名（2~3 词）与街道名（2~3 词）
+const SYLLABLES = ['BA', 'BE', 'BI', 'BO', 'BU', 'DA', 'DE', 'DI', 'DO', 'DU', 'GA', 'GE', 'GI', 'GO', 'GU', 'HA', 'HE', 'HI', 'HO', 'HU', 'JA', 'JE', 'JI', 'JO', 'JU', 'KA', 'KE', 'KI', 'KO', 'KU', 'LA', 'LE', 'LI', 'LO', 'LU', 'MA', 'ME', 'MI', 'MO', 'MU', 'NA', 'NE', 'NI', 'NO', 'NU', 'PA', 'PE', 'PI', 'PO', 'PU', 'RA', 'RE', 'RI', 'RO', 'RU', 'SA', 'SE', 'SI', 'SO', 'SU', 'TA', 'TE', 'TI', 'TO', 'TU', 'WA', 'WE', 'WI', 'WO', 'YU', 'YE', 'YO'];
 
 function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
 function pad(n, len = 2) { return String(n).padStart(len, '0'); }
+function randInt(min, max) { return min + Math.floor(Math.random() * (max - min + 1)); }
 function randomDate(startYear, endYear) {
   const y = startYear + Math.floor(Math.random() * (endYear - startYear + 1));
   const m = 1 + Math.floor(Math.random() * 12);
@@ -82,28 +90,42 @@ function randomDate(startYear, endYear) {
   return `${pad(d)}-${pad(m)}-${y}`;
 }
 
+function pseudoWord() {
+  const n = randInt(2, 4);
+  let w = '';
+  for (let i = 0; i < n; i++) w += pick(SYLLABLES);
+  return w;
+}
+
+function fakeName() {
+  const words = Math.random() < 0.5 ? 2 : 3;
+  return Array.from({ length: words }, pseudoWord).join(' ');
+}
+
+function fakeStreet() {
+  const words = Math.random() < 0.5 ? 2 : 3;
+  return `JL. ${Array.from({ length: words }, pseudoWord).join(' ')} NO. ${randInt(1, 9999)}`;
+}
+
 function genCharacter(gender) {
   const male = gender !== 'female';
-  const first = male ? pick(FIRST_M) : pick(FIRST_F);
-  const last = pick(LAST);
-  const area = pick(AREAS);
-  const no = 1000 + Math.floor(Math.random() * 9000);
-  const letter = String.fromCharCode(65 + Math.floor(Math.random() * 26));
+  const city = pick(Object.keys(CITY_DISTRICTS));
+  const district = pick(CITY_DISTRICTS[city]);
   return {
     gender: male ? 'male' : 'female',
     genderLabel: male ? '男 · PRIA' : '女 · WANITA',
     sex: male ? 'PRIA' : 'WANITA',
-    name: `${first} ${last}`,
-    birthPlace: area,
-    birthDate: randomDate(1970, 2004),
+    name: fakeName(),
+    birthPlace: city,
+    birthDate: randomDate(1967, 2008),
     blood: pick(BLOOD),
-    address: `${pick(STREETS)} NO. ${no}`,
-    address2: pick(AREAS),
-    address3: area,
-    occupation: pick(JOBS),
-    issuedBy: pick(POLICE),
-    expiry: randomDate(2029, 2036),
-    licenseNo: `E${100 + Math.floor(Math.random() * 900)}${letter}${no}J${10 + Math.floor(Math.random() * 90)}`,
+    address: fakeStreet(),
+    address2: district,
+    address3: city,
+    occupation: pick(OCCUPATIONS),
+    issuedBy: ISSUED_BY,
+    expiry: randomDate(2031, 2031),
+    licenseNo: `E${randInt(100, 999)}C${randInt(1000, 9999)}J${randInt(10, 99)}`,
   };
 }
 
@@ -148,24 +170,6 @@ function roundRect(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
-function drawWrapped(ctx, text, x, y, maxWidth, lineHeight, maxLines = 3) {
-  const chars = String(text).split('');
-  let line = '';
-  let lines = 0;
-  for (const ch of chars) {
-    const test = line + ch;
-    if (ctx.measureText(test).width > maxWidth && line) {
-      ctx.fillText(line, x, y + lines * lineHeight);
-      lines++;
-      line = ch;
-      if (lines >= maxLines - 1) break;
-    } else {
-      line = test;
-    }
-  }
-  ctx.fillText(line, x, y + lines * lineHeight);
-}
-
 function drawEmblem(ctx, cx, cy, r) {
   ctx.save();
   ctx.translate(cx, cy);
@@ -205,17 +209,8 @@ function drawBarcode(ctx, x, y, w, h, seed) {
   ctx.restore();
 }
 
-function field(ctx, label, value, x, y, opts = {}) {
-  ctx.fillStyle = '#52717a';
-  ctx.font = '500 20px "Segoe UI","Microsoft YaHei",Arial,sans-serif';
-  ctx.fillText(label, x, y);
-  ctx.fillStyle = '#174d49';
-  ctx.font = `${opts.weight || 600} ${opts.size || 30}px "Segoe UI","Microsoft YaHei",Arial,sans-serif`;
-  if (opts.maxWidth) drawWrapped(ctx, value, x, y + 38, opts.maxWidth, 34, opts.lines || 2);
-  else ctx.fillText(value, x, y + 38);
-}
-
-function drawCardFace(ctx, c, photo, x, y, w, h) {
+// ===== 底图板（会被模糊）：蓝灰渐变、红条、INDONESIA、徽章、右侧人形/条码、底部深色带 =====
+function drawCardBackground(ctx, x, y, w, h) {
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(w / 1580, h / 1000);
@@ -244,36 +239,6 @@ function drawCardFace(ctx, c, photo, x, y, w, h) {
   drawEmblem(ctx, 150, 92, 56);
 
   ctx.save();
-  roundRect(ctx, 64, 226, 420, 560, 100);
-  ctx.fillStyle = '#f7faf9';
-  ctx.fill();
-  ctx.clip();
-  if (photo) {
-    ctx.drawImage(photo, 64, 226, 420, 560);
-  } else {
-    ctx.fillStyle = '#f7faf9';
-    ctx.fillRect(64, 226, 420, 560);
-    ctx.fillStyle = '#6d9992';
-    ctx.beginPath();
-    ctx.arc(274, 430, 62, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.ellipse(274, 600, 130, 90, 0, Math.PI, 0);
-    ctx.fill();
-    ctx.fillStyle = '#174d49';
-    ctx.font = '600 22px "Segoe UI","Microsoft YaHei",Arial,sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('点击选择照片', 274, 710);
-    ctx.textAlign = 'left';
-  }
-  ctx.restore();
-  // 原站 .bso5iq_photoSlot: 绿描边 #39756f + 内白圈 4px
-  ctx.strokeStyle = '#39756f';
-  ctx.lineWidth = 3;
-  roundRect(ctx, 64, 226, 420, 560, 100);
-  ctx.stroke();
-
-  ctx.save();
   ctx.globalAlpha = 0.42;
   ctx.fillStyle = '#5d7d82';
   ctx.beginPath();
@@ -285,29 +250,6 @@ function drawCardFace(ctx, c, photo, x, y, w, h) {
   ctx.restore();
   drawBarcode(ctx, 1330, 640, 190, 110, 7);
 
-  ctx.fillStyle = '#174d49';
-  ctx.font = '700 56px "Segoe UI","Microsoft YaHei",Arial,sans-serif';
-  ctx.fillText(c.licenseNo, 540, 300);
-  field(ctx, 'Nama/Name', c.name, 540, 355, { size: 34 });
-  field(ctx, 'Tempat, Tgl Lahir/Place, Date of Birth', `${c.birthPlace}, ${c.birthDate}`, 540, 435, { size: 28, maxWidth: 700 });
-  field(ctx, 'Gol Darah/Blood Type', c.blood, 540, 520, { size: 32 });
-  field(ctx, 'Jenis Kelamin/Sex', c.sex, 960, 520, { size: 32 });
-  field(ctx, 'Alamat/Address', c.address, 540, 600, { size: 28, maxWidth: 720, lines: 2 });
-  ctx.fillStyle = '#174d49';
-  ctx.font = '600 28px "Segoe UI","Microsoft YaHei",Arial,sans-serif';
-  ctx.fillText(c.address2, 540, 705);
-  ctx.fillText(c.address3, 540, 740);
-  field(ctx, 'Pekerjaan/Occupation', c.occupation, 540, 790, { size: 28 });
-  ctx.fillStyle = '#52717a';
-  ctx.font = '500 20px "Segoe UI",Arial,sans-serif';
-  ctx.fillText('Diterbitkan Oleh/Issued By', 960, 790);
-  ctx.fillStyle = '#174d49';
-  ctx.font = '600 25px "Segoe UI",Arial,sans-serif';
-  ctx.fillText(c.issuedBy, 960, 828);
-  ctx.fillStyle = '#174d49';
-  ctx.font = '700 34px "Segoe UI",Arial,sans-serif';
-  ctx.fillText(c.expiry, 1300, 890);
-
   ctx.fillStyle = '#173e4a';
   ctx.fillRect(0, 930, 1580, 70);
   ctx.fillStyle = '#fff';
@@ -315,6 +257,174 @@ function drawCardFace(ctx, c, photo, x, y, w, h) {
   ctx.textAlign = 'center';
   ctx.fillText('仅作娱乐用途 · 非有效证件 · NOT A VALID IDENTITY DOCUMENT', 790, 974);
   ctx.restore();
+}
+
+// ===== 清晰资料文字层 =====
+// 原站卡片字段是清晰 DOM 文本层（Arial 700 #222，filter:none），只有底层底图模糊。
+// 几何按原站实测：profile region left 25.5% / top 24.5% / width 48.5%；
+// @1440 视口值约 18.29px、标签约 10.42px（卡片显示宽 672 → 1580 坐标系 × 1580/672）。
+const CARD_TEXT = {
+  x: 0.255 * 1580,
+  y: 0.245 * 1000,
+  w: 0.485 * 1580,
+  base: 18.29 * (1580 / 672),
+  font: 'Arial, Helvetica, sans-serif',
+  color: '#222',
+};
+
+function lineBaseline(top, fontSize, lineHeightRatio) {
+  // Arial 度量：ascent≈0.905em、descent≈0.212em，按 line-height 的 half-leading 计算基线
+  return top + (fontSize * lineHeightRatio - fontSize * 1.117) / 2 + fontSize * 0.905;
+}
+
+function drawCardText(ctx, c, x, y, w, h) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(w / 1580, h / 1000);
+
+  const fs = CARD_TEXT.base;
+  const X = CARD_TEXT.x;
+  const W = CARD_TEXT.w;
+  const font = CARD_TEXT.font;
+  ctx.fillStyle = CARD_TEXT.color;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+
+  const labelSize = fs * 0.57;
+  const labelLine = labelSize * 1.1;
+  const labelGap = labelSize * 0.16;
+  const fieldGap = fs * 0.26;
+  let cursor = CARD_TEXT.y;
+
+  const valueTop = () => cursor + labelLine + labelGap;
+  const drawLabel = (text, lx) => {
+    ctx.font = `700 ${labelSize}px ${font}`;
+    ctx.fillText(text, lx, lineBaseline(cursor, labelSize, 1.1));
+  };
+  const drawValue = (text, vx, fontRatio = 1) => {
+    const size = fs * fontRatio;
+    ctx.font = `700 ${size}px ${font}`;
+    ctx.fillText(text, vx, lineBaseline(valueTop(), size, 1.08));
+  };
+  const endField = (size, lhRatio, lines = 1) => {
+    cursor = valueTop() + size * lhRatio * lines + fieldGap;
+  };
+
+  // 证件号：1.32em / line-height 1.1 / margin-bottom .32em
+  const codeSize = fs * 1.32;
+  ctx.font = `700 ${codeSize}px ${font}`;
+  ctx.fillText(c.licenseNo, X, lineBaseline(cursor, codeSize, 1.1));
+  cursor += codeSize * 1.1 + codeSize * 0.32;
+
+  // Nama/Name
+  drawLabel('Nama/Name', X);
+  drawValue(c.name, X);
+  endField(fs, 1.08);
+
+  // Tempat, Tgl Lahir/Place, Date of Birth
+  drawLabel('Tempat, Tgl Lahir/Place, Date of Birth', X);
+  drawValue(`${c.birthPlace}, ${c.birthDate}`, X);
+  endField(fs, 1.08);
+
+  // Gol Darah / Jenis Kelamin：两列 58% + 42%
+  const col2 = X + W * 0.58;
+  drawLabel('Gol Darah/Blood Type', X);
+  drawLabel('Jenis Kelamin/Sex', col2);
+  drawValue(c.blood, X);
+  drawValue(c.sex, col2);
+  endField(fs, 1.08);
+
+  // Alamat/Address：3 行（.94em / line-height 1.13），首行超宽时水平缩放适配（原站 singleLine scaleX）
+  const addrSize = fs * 0.94;
+  const addrLh = 1.13;
+  drawLabel('Alamat/Address', X);
+  ctx.font = `700 ${addrSize}px ${font}`;
+  const addrTop = valueTop();
+  [c.address, c.address2, c.address3].forEach((line, i) => {
+    const by = lineBaseline(addrTop + i * addrSize * addrLh, addrSize, addrLh);
+    const text = String(line);
+    const tw = ctx.measureText(text).width;
+    if (tw > W) {
+      ctx.save();
+      ctx.translate(X, by);
+      ctx.scale(W / tw, 1);
+      ctx.fillText(text, 0, 0);
+      ctx.restore();
+    } else {
+      ctx.fillText(text, X, by);
+    }
+  });
+  endField(addrSize, addrLh, 3);
+
+  // Pekerjaan/Occupation
+  drawLabel('Pekerjaan/Occupation', X);
+  drawValue(c.occupation, X);
+  endField(fs, 1.08);
+
+  // Diterbitkan Oleh/Issued By（最后一项 margin-bottom 0）
+  drawLabel('Diterbitkan Oleh/Issued By', X);
+  drawValue(c.issuedBy, X);
+
+  // 有效期：原站 .bso5iq_validUntil 2.9cqw / Arial 700 #222 / 右下角
+  const dateSize = 0.029 * 1580;
+  ctx.font = `700 ${dateSize}px ${font}`;
+  ctx.textAlign = 'right';
+  ctx.fillText(c.expiry, 1580 * (1 - 0.078), 925);
+
+  ctx.restore();
+}
+
+// ===== 清晰照片层（沿用 PHOTO_BOX） =====
+function drawPhotoInCard(ctx, photo, x, y, w, h) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(w / 1580, h / 1000);
+  ctx.save();
+  roundRect(ctx, PHOTO_BOX.x, PHOTO_BOX.y, PHOTO_BOX.w, PHOTO_BOX.h, PHOTO_BOX.r);
+  ctx.clip();
+  ctx.drawImage(photo, PHOTO_BOX.x, PHOTO_BOX.y, PHOTO_BOX.w, PHOTO_BOX.h);
+  ctx.restore();
+  // 原站 .bso5iq_photoSlot: 绿描边 #39756f
+  ctx.strokeStyle = '#39756f';
+  ctx.lineWidth = 3;
+  roundRect(ctx, PHOTO_BOX.x, PHOTO_BOX.y, PHOTO_BOX.w, PHOTO_BOX.h, PHOTO_BOX.r);
+  ctx.stroke();
+  ctx.restore();
+}
+
+// 底图板：独立画布绘制后模糊（约 6px）铺到底层，模拟原站 backgroundLayer 模糊底图
+function drawBlurredBackground(ctx, x, y, w, h) {
+  const tmp = document.createElement('canvas');
+  tmp.width = 1580;
+  tmp.height = 1000;
+  drawCardBackground(tmp.getContext('2d'), 0, 0, 1580, 1000);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x, y, w, h);
+  ctx.clip();
+  // 先铺未模糊底层避免 blur 边缘透出透明，再叠模糊层
+  ctx.drawImage(tmp, x, y, w, h);
+  ctx.filter = 'blur(6px)';
+  ctx.drawImage(tmp, x, y, w, h);
+  ctx.filter = 'none';
+  ctx.restore();
+}
+
+function drawCardFace(ctx, c, photo, x, y, w, h) {
+  // 1) 模糊底图板
+  drawBlurredBackground(ctx, x, y, w, h);
+  // 2) 照片或占位框
+  if (photo) {
+    drawPhotoInCard(ctx, photo, x, y, w, h);
+  } else {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(w / 1580, h / 1000);
+    drawPhotoPlaceholder(ctx, false);
+    ctx.restore();
+  }
+  // 3) 清晰资料文字层
+  drawCardText(ctx, c, x, y, w, h);
 }
 
 function drawCardBack(ctx, c, x, y, w, h) {
@@ -464,17 +574,11 @@ function drawPhotoPlaceholder(ctx, hover) {
 function renderEditorCanvas() {
   const ctx = cardCanvas.getContext('2d');
   ctx.clearRect(0, 0, 1580, 1000);
-  const tmp = document.createElement('canvas');
-  tmp.width = 1580;
-  tmp.height = 1000;
 
-  // 底图：不含照片，整体模糊（保护底图），与原站重度模糊一致
-  drawCardFace(tmp.getContext('2d'), state.character, null, 0, 0, 1580, 1000);
-  ctx.filter = 'blur(6px)';
-  ctx.drawImage(tmp, 0, 0);
-  ctx.filter = 'none';
+  // 1) 底图板：只模糊底层（红条/INDONESIA/徽章/人形/条码/底带），与原站 backgroundLayer 一致
+  drawBlurredBackground(ctx, 0, 0, 1580, 1000);
 
-  // 照片：在卡片内就地裁剪绘制（不模糊），选中后立即显示，可拖动/滚轮缩放
+  // 2) 照片：在卡片内就地裁剪绘制（不模糊），选中后立即显示，可拖动/滚轮缩放
   if (state.crop.img) {
     ctx.save();
     roundRect(ctx, PHOTO_BOX.x, PHOTO_BOX.y, PHOTO_BOX.w, PHOTO_BOX.h, PHOTO_BOX.r);
@@ -487,7 +591,10 @@ function renderEditorCanvas() {
     ctx.stroke();
   }
 
-  // 水印盖在最上层，与原站"仅作娱乐用途，非有效证件"斜向铺满一致
+  // 3) 资料文字层：清晰画在模糊底图之上（原站是 DOM 文本层，filter:none）
+  drawCardText(ctx, state.character, 0, 0, 1580, 1000);
+
+  // 4) 水印盖在最上层，与原站"仅作娱乐用途，非有效证件"斜向铺满一致
   drawWatermarks(ctx, 1580, 1000, true);
 
   // 未选照片：占位区画在水印之上、清晰可见（在模糊底图里画会被糊掉，用户看不出可点）
