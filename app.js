@@ -66,12 +66,12 @@ frontBaseImg.onload = () => {
   if (state.character) renderEditorCanvas();
 };
 frontBaseImg.onerror = () => { frontBaseReady = false; };
-frontBaseImg.src = 'card-front-base.png';
+frontBaseImg.src = 'card-front-base.jpg';
 const backBaseImg = new Image();
 let backBaseReady = false;
 backBaseImg.onload = () => { backBaseReady = true; };
 backBaseImg.onerror = () => { backBaseReady = false; };
-backBaseImg.src = 'card-back.png';
+backBaseImg.src = 'card-back.jpg';
 
 function waitRealBases(timeout = 2500) {
   if (frontBaseReady && backBaseReady) return Promise.resolve(true);
@@ -813,6 +813,8 @@ function drawRealFront(ctx, c, photo, x, y) {
     return;
   }
   ctx.save();
+  roundRect(ctx, x, y, 1580, 1000, 72);
+  ctx.clip();
   ctx.drawImage(frontBaseImg, x, y, 1580, 1000);
 
   // 1) 主照片：圆角裁剪 + cover 铺满（矩形略放大，完整覆盖模板残留样例照片 x62..435 y337..848）
@@ -885,7 +887,11 @@ function drawRealFront(ctx, c, photo, x, y) {
 
 function drawRealBack(ctx, x, y, c) {
   if (backBaseReady && backBaseImg.complete && backBaseImg.naturalWidth) {
+    ctx.save();
+    roundRect(ctx, x, y, 1580, 1000, 72);
+    ctx.clip();
     ctx.drawImage(backBaseImg, x, y, 1580, 1000);
+    ctx.restore();
     // 背面右上角流水号（动态）
     const serial = c && c.backSerial;
     if (serial) {
