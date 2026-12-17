@@ -58,6 +58,35 @@ bgPreviewImg.onload = () => {
 bgPreviewImg.onerror = () => { bgPreviewReady = false; };
 bgPreviewImg.src = 'card-bg-preview.png';
 
+// 原站真实正面模板（1580×1000，红横幅/鹰徽/车标/地图暗纹/二维码已烘焙）与背面整图（手持 SIM 卡照片）
+const frontBaseImg = new Image();
+let frontBaseReady = false;
+frontBaseImg.onload = () => {
+  frontBaseReady = true;
+  if (state.character) renderEditorCanvas();
+};
+frontBaseImg.onerror = () => { frontBaseReady = false; };
+frontBaseImg.src = 'card-front-base.png';
+const backBaseImg = new Image();
+let backBaseReady = false;
+backBaseImg.onload = () => { backBaseReady = true; };
+backBaseImg.onerror = () => { backBaseReady = false; };
+backBaseImg.src = 'card-back.png';
+
+function waitRealBases(timeout = 2500) {
+  if (frontBaseReady && backBaseReady) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    let done = false;
+    const fin = () => { if (!done) { done = true; resolve(frontBaseReady && backBaseReady); } };
+    const check = () => { if (frontBaseReady && backBaseReady) fin(); };
+    frontBaseImg.addEventListener('load', check);
+    frontBaseImg.addEventListener('error', check);
+    backBaseImg.addEventListener('load', check);
+    backBaseImg.addEventListener('error', check);
+    setTimeout(fin, timeout);
+  });
+}
+
 // 原站签名字体（a6 顺序）
 const SIGN_FONTS = ['Caveat', 'Kalam', 'Patrick Hand', 'Nanum Pen Script', 'Covered By Your Grace'];
 const signFontPromises = new Map();
@@ -193,6 +222,8 @@ function genCharacter(gender) {
     expiry: validUntil,
     licenseNo,
     characterCode: licenseNo,
+    // 正面 No. SIM 行：12 位数字分三组 #### #### ######
+    simNumber: `${randInt(1000, 9999)} ${randInt(1000, 9999)} ${randInt(100000, 999999)}`,
     // 原站 a9 签名随机样式：size 0.85–1.2 / slant -16–8 / stretch 0.8–1.15 / font 0–4 / weight 0–0.2 / spacing -1–2
     signatureStyle: {
       size: round3(0.85 + Math.random() * 0.35),
@@ -252,6 +283,11 @@ function normalizeCharacter(c, orderId) {
   if (!/^[0-9a-f]{64}$/i.test(typeof ch.npcId === 'string' ? ch.npcId : '')) {
     ch.npcId = seededHex64(rnd);
   }
+  // 旧订单无 simNumber：按 order.id 确定性补齐 #### #### ######
+  const seededInt = (min, max) => min + Math.floor(rnd() * (max - min + 1));
+  if (!/^\d{4} \d{4} \d{6}$/.test(typeof ch.simNumber === 'string' ? ch.simNumber : '')) {
+    ch.simNumber = `${seededInt(1000, 9999)} ${seededInt(1000, 9999)} ${seededInt(100000, 999999)}`;
+  }
   if (!ch.validUntil) ch.validUntil = ch.expiry || '';
   if (!ch.characterCode) ch.characterCode = ch.licenseNo || '';
   if (!ch.city) ch.city = ch.birthPlace || ch.address3 || '';
@@ -275,7 +311,7 @@ function normalizeOrder(o) {
     id: o.id,
     userLogin: o.userLogin || null, // 旧订单无归属，按当前登录用户可见（迁移兼容）
     name: o.name || (o.character && o.character.name) || '',
-    country: o.country || '印度尼西亚',
+    country: (!o.country || o.country === '印度尼西亚') ? 'Indonesia' : o.country,
     amount: typeof o.amount === 'number' ? o.amount : 3000,
     currency: o.currency || 'CNY',
     createdAt,
@@ -564,11 +600,11 @@ function drawCardText(ctx, c, x, y, w, h) {
 
 // ===== 手写签名层（原站 a9 组件） =====
 // 离屏 900×200 绘制后贴到照片框同宽区域；高 8% 卡宽(=126.4)，底边与有效日期共用 yBottom。
-function drawSignature(ctx, c, yBottom) {
-  if (!c) return;
+function renderSignatureCanvas(c) {
+  if (!c) return null;
   const style = c.signatureStyle || {};
   const name = String(c.name || '').trim();
-  if (!name) return;
+  if (!name) return null;
   const size = Number.isFinite(style.size) ? style.size : 1;
   const slant = Number.isFinite(style.slant) ? style.slant : 0;
   const stretchBase = Number.isFinite(style.stretch) ? style.stretch : 1;
@@ -604,7 +640,12 @@ function drawSignature(ctx, c, yBottom) {
   sctx.lineJoin = 'round';
   if (weight > 0) sctx.strokeText(text, 0, 0);
   sctx.fillText(text, 0, 0);
+  return off;
+}
 
+function drawSignature(ctx, c, yBottom) {
+  const off = renderSignatureCanvas(c);
+  if (!off) return;
   const sigH = 0.08 * 1580;
   ctx.save();
   ctx.drawImage(off, PHOTO_BOX.x, yBottom - sigH, PHOTO_BOX.w, sigH);
@@ -736,6 +777,105 @@ function drawCardBack(ctx, c, x, y, w, h) {
   ctx.restore();
 }
 
+function drawImageCover(ctx, img, x, y, w, h, grayscale = false) {
+  const iw = img.naturalWidth || img.width || 1;
+  const ih = img.naturalHeight || img.height || 1;
+  const scale = Math.max(w / iw, h / ih);
+  const dw = iw * scale;
+  const dh = ih * scale;
+  const dx = x + (w - dw) / 2;
+  const dy = y + (h - dh) / 2;
+  ctx.save();
+  if (grayscale) ctx.filter = 'grayscale(1)';
+  ctx.drawImage(img, dx, dy, dw, dh);
+  ctx.restore();
+}
+
+// 原站真实双卡模板：正面（红横幅/鹰徽/车标/二维码）在 1580×1000 基准内叠加照片、灰度小照、No. SIM、6 行资料、签名
+function drawRealFront(ctx, c, photo, x, y) {
+  if (!frontBaseReady || !frontBaseImg.complete || !frontBaseImg.naturalWidth) {
+    drawCardFace(ctx, c, photo, x, y, 1580, 1000);
+    return;
+  }
+  ctx.save();
+  ctx.drawImage(frontBaseImg, x, y, 1580, 1000);
+
+  // 1) 主照片：圆角裁剪 + cover 铺满（矩形略放大，完整覆盖模板残留样例照片 x62..435 y337..848）
+  const pbox = { x: x + 56, y: y + 332, w: 384, h: 519, r: 26 };
+  if (photo) {
+    ctx.save();
+    roundRect(ctx, pbox.x, pbox.y, pbox.w, pbox.h, pbox.r);
+    ctx.clip();
+    drawImageCover(ctx, photo, pbox.x, pbox.y, pbox.w, pbox.h);
+    ctx.restore();
+
+    // 2) 右下角灰度小照（矩形略放大，完整覆盖模板残留样例小照 x1183..1328 y745..936）
+    const gbox = { x: x + 1180, y: y + 743, w: 152, h: 196, r: 10 };
+    ctx.save();
+    roundRect(ctx, gbox.x, gbox.y, gbox.w, gbox.h, gbox.r);
+    ctx.clip();
+    drawImageCover(ctx, photo, gbox.x, gbox.y, gbox.w, gbox.h, true);
+    ctx.restore();
+  }
+
+  // 3) No. SIM 行：右对齐 x+1524，基线 y+412
+  ctx.fillStyle = '#141414';
+  ctx.font = '700 42px Arial, Helvetica, sans-serif';
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillText(`No. SIM : ${c.simNumber || ''}`, x + 1524, y + 412);
+
+  // 4) 资料 6 行：序号列 x+453 / 内容列 x+538 / 最大右边界 x+1480，超界自动缩小字号（最小 26px）
+  const NUM_X = x + 453;
+  const CONTENT_X = x + 538;
+  const MAX_RIGHT = x + 1480;
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#1b1b1b';
+  const drawRow = (num, text, baselineY) => {
+    let size = 36;
+    ctx.font = `700 ${size}px Arial, Helvetica, sans-serif`;
+    const value = String(text || '');
+    const avail = MAX_RIGHT - CONTENT_X;
+    const tw = ctx.measureText(value).width;
+    if (tw > avail) {
+      size = Math.max(26, Math.floor((size * avail) / tw));
+      ctx.font = `700 ${size}px Arial, Helvetica, sans-serif`;
+    }
+    if (num) ctx.fillText(num, NUM_X, y + baselineY);
+    ctx.fillText(value, CONTENT_X, y + baselineY);
+  };
+  const city = c.city || c.birthPlace || '';
+  const sex = c.sex || (c.gender === 'male' ? 'PRIA' : 'WANITA');
+  drawRow('1.', c.name || '', 490);
+  drawRow('2.', `${city}, ${c.birthDate || ''}`, 545);
+  drawRow('3.', `${c.bloodType || c.blood || ''} - ${sex}`, 596);
+  drawRow('4.', c.street || c.address || '', 646);
+  drawRow('', c.district || c.address2 || '', 697);
+  drawRow('', c.city || c.address3 || '', 748);
+  drawRow('5.', `PEKERJAAN : ${c.occupation || ''}`, 800);
+  drawRow('6.', `BERLAKU HINGGA : ${c.validUntil || c.expiry || ''}`, 850);
+
+  // 5) 手写签名：照片正下方 (x+115, y+852, 250, 108) 内，保持 900:200 比例居中
+  const sig = renderSignatureCanvas(c);
+  if (sig) {
+    const bw = 250;
+    const bh = 108;
+    const s = Math.min(bw / 900, bh / 200);
+    const dw = 900 * s;
+    const dh = 200 * s;
+    ctx.drawImage(sig, x + 115 + (bw - dw) / 2, y + 852 + (bh - dh) / 2, dw, dh);
+  }
+  ctx.restore();
+}
+
+function drawRealBack(ctx, x, y) {
+  if (backBaseReady && backBaseImg.complete && backBaseImg.naturalWidth) {
+    ctx.drawImage(backBaseImg, x, y, 1580, 1000);
+    return;
+  }
+  drawCardBackground(ctx, x, y, 1580, 1000);
+}
+
 function makeFullCanvas(character, photo) {
   const cv = document.createElement('canvas');
   cv.width = 1740;
@@ -743,8 +883,8 @@ function makeFullCanvas(character, photo) {
   const ctx = cv.getContext('2d');
   ctx.fillStyle = '#fff';
   ctx.fillRect(0, 0, cv.width, cv.height);
-  drawCardFace(ctx, character, photo, 80, 80, 1580, 1000);
-  drawCardBack(ctx, character, 80, 1160, 1580, 1000);
+  drawRealFront(ctx, character, photo, 80, 80);
+  drawRealBack(ctx, 80, 1160);
   return cv;
 }
 
@@ -776,13 +916,23 @@ function drawWatermarks(ctx, w, h, dense = true) {
 }
 
 function makePreviewDataUrl(character, photo) {
+  // 与下载共用同一张 1740×2240 干净双卡画布 → 缩到 870×1120 → 整体模糊 → 平铺水印
+  const full = makeFullCanvas(character, photo);
+  const small = document.createElement('canvas');
+  small.width = 870;
+  small.height = 1120;
+  small.getContext('2d').drawImage(full, 0, 0, 870, 1120);
   const cv = document.createElement('canvas');
-  cv.width = 1580;
-  cv.height = 1000;
+  cv.width = 870;
+  cv.height = 1120;
   const ctx = cv.getContext('2d');
-  // 底图已换成原站预模糊保护底图：资料/照片/签名/有效日期保持清晰，最后叠水印
-  drawCardFace(ctx, character, photo, 0, 0, 1580, 1000);
-  drawWatermarks(ctx, 1580, 1000, true);
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, cv.width, cv.height);
+  ctx.save();
+  ctx.filter = 'blur(4px)';
+  ctx.drawImage(small, 0, 0);
+  ctx.restore();
+  drawWatermarks(ctx, 870, 1120, true);
   return cv.toDataURL('image/png');
 }
 
@@ -1065,9 +1215,10 @@ async function doGenerate() {
   try {
     commitCrop();
     await new Promise((r) => setTimeout(r, 1200));
-    // 等真实保护底图与签名字体（失败则继续走兜底，不阻塞生成）
+    // 等真实保护底图、双卡模板与签名字体（失败则继续走兜底，不阻塞生成）
     await Promise.all([
       waitBgPreview(1500),
+      waitRealBases(2500),
       ensureSignatureFont(signatureFamily(state.character && state.character.signatureStyle)),
     ]);
     const preview = makePreviewDataUrl(state.character, state.photo);
@@ -1077,7 +1228,7 @@ async function doGenerate() {
       id,
       userLogin: user.login,
       name: state.character.name,
-      country: '印度尼西亚',
+      country: 'Indonesia',
       amount: 3000,
       currency: 'CNY',
       createdAt: now.toISOString(),
@@ -1102,7 +1253,9 @@ async function doGenerate() {
     if (!saved) throw new Error('本地存储空间不足，请删除旧订单后重试');
     state.order = order;
     state.studioOrderId = order.id;
-    showStudioOrder(order);
+    // 生成成功后跳转到「付款与下载」页签并直接进入该订单详情（原站 ?tab=orders&order=<id>）
+    state.ordersSelectedId = order.id;
+    switchView('orders');
   } catch (e) {
     showError(e.message || '生成失败');
   } finally {
@@ -1266,7 +1419,7 @@ function orderPanelHtml(order) {
 
   return `<section class="_7Luw2q_stage" aria-label="卡片预览">
   ${previewHtml}
-  <div class="_7Luw2q_identity"><strong>${escapeHtml(order.name || '')}</strong><span>${escapeHtml(order.country || '印度尼西亚')}</span></div>
+  <div class="_7Luw2q_identity"><strong>${escapeHtml(order.name || '')}</strong><span>${escapeHtml(order.country || 'Indonesia')}</span></div>
 </section>
 <aside class="_7Luw2q_actions" data-terminal="${terminal}" data-unconfirmed="${!showConfirm}">
   <div class="_7Luw2q_heading">
@@ -1293,6 +1446,7 @@ async function downloadFullPng(order) {
     const photo = await loadImage(order.photoDataUrl);
     await Promise.all([
       waitBgPreview(1500),
+      waitRealBases(2500),
       ensureSignatureFont(signatureFamily(order.character && order.character.signatureStyle)),
     ]);
     const full = makeFullCanvas(order.character, photo);
@@ -1400,7 +1554,7 @@ function renderOrdersList(all) {
   const rows = list.map((o) => `<li class="wIKf0q_row" data-id="${escapeHtml(o.id)}">
   <div class="wIKf0q_person">
     <span class="wIKf0q_mini">${ORDERS_EMPTY_ICON}</span>
-    <div><strong>${escapeHtml(o.name || '—')}</strong><small>${escapeHtml(o.country || '印度尼西亚')}</small></div>
+    <div><strong>${escapeHtml(o.name || '—')}</strong><small>${escapeHtml(o.country || 'Indonesia')}</small></div>
   </div>
   <time class="wIKf0q_date" datetime="${escapeHtml(o.createdAt)}">${escapeHtml(new Date(o.createdAt).toLocaleString())}</time>
   <span class="wIKf0q_money">${escapeHtml(formatAmount(o) || '—')}</span>
@@ -1446,6 +1600,7 @@ function bindOrdersDetail(panel, order) {
   if (back) back.addEventListener('click', () => {
     state.ordersSelectedId = '';
     renderOrdersWorkspace();
+    syncUrl(ordersUrl(''), false);
   });
   const root = panel.querySelector('._7Luw2q_workspace.order-flow');
   if (root) bindOrderPanel(root, order);
@@ -1464,6 +1619,7 @@ function renderOrdersWorkspace() {
       return;
     }
     state.ordersSelectedId = '';
+    syncUrl(ordersUrl(''), true);
   }
   panel.innerHTML = renderOrdersList(all);
   panel.querySelectorAll('.wIKf0q_filters button').forEach((btn) => {
@@ -1471,12 +1627,14 @@ function renderOrdersWorkspace() {
       state.ordersFilter = btn.dataset.filter;
       state.ordersSelectedId = '';
       renderOrdersWorkspace();
+      syncUrl(ordersUrl(''), true);
     });
   });
   panel.querySelectorAll('.wIKf0q_rowAction').forEach((btn) => {
     btn.addEventListener('click', () => {
       state.ordersSelectedId = btn.dataset.id;
       renderOrdersWorkspace();
+      syncUrl(ordersUrl(btn.dataset.id), false);
     });
   });
   const createBtn = panel.querySelector('[data-action="create-card"]');
@@ -1498,7 +1656,19 @@ function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
-function switchView(view) {
+// URL 状态：orders 视图 = ?tab=orders[&order=<id>]，studio = pathname
+function ordersUrl(orderId) {
+  const id = orderId === undefined ? state.ordersSelectedId : orderId;
+  return location.pathname + '?tab=orders' + (id ? '&order=' + encodeURIComponent(id) : '');
+}
+function syncUrl(url, replace = false) {
+  if (!url) return;
+  if (location.pathname + location.search === url) return;
+  if (replace) history.replaceState(null, '', url);
+  else history.pushState(null, '', url);
+}
+
+function switchView(view, opts = {}) {
   document.querySelectorAll('.nav-button').forEach((b) => b.classList.toggle('active', b.dataset.view === view));
   const orders = view === 'orders';
   $('studioView').hidden = orders;
@@ -1508,8 +1678,25 @@ function switchView(view) {
     loadOrdersView();
     if (!loadUser()) toast('请先使用 GitHub 登录');
   }
+  if (opts.syncUrl !== false) syncUrl(orders ? ordersUrl() : location.pathname);
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
+
+// 按地址栏 ?tab=orders[&order=<id>] 路由（启动 / 前进后退 / 刷新）
+function routeFromLocation() {
+  const qs = new URLSearchParams(location.search);
+  if (qs.get('tab') === 'orders') {
+    const orderId = qs.get('order') || '';
+    const user = loadUser();
+    state.ordersSelectedId = orderId && user && loadOrdersFor(user.login).some((o) => o.id === orderId)
+      ? orderId : '';
+    switchView('orders', { syncUrl: false });
+    return;
+  }
+  state.ordersSelectedId = '';
+  switchView('studio', { syncUrl: false });
+}
+window.addEventListener('popstate', () => routeFromLocation());
 
 document.querySelectorAll('.nav-button').forEach((btn) => {
   btn.addEventListener('click', () => switchView(btn.dataset.view));
@@ -1713,9 +1900,9 @@ $('logoutBtn').addEventListener('click', () => {
   toast('已退出登录');
 });
 
-// 启动时：先恢复登录态，再处理 OAuth 回调
+// 启动时：先恢复登录态，再处理 OAuth 回调，最后按地址栏 ?tab=orders[&order=] 路由
 renderUser(loadUser());
-handleOAuthCallback();
+handleOAuthCallback().finally(() => { routeFromLocation(); });
 
 /* ---------------- 启动 ---------------- */
 newCharacter();
