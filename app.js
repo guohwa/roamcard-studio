@@ -7,7 +7,11 @@ const state = {
   gender: 'male',
   photo: null,        // HTMLCanvasElement 3:4 裁剪结果
   photoDataUrl: null, // 裁剪后小图（存订单用）
+  cropDataUrl: null,  // 原裁切 PNG（768×1024，"保存原裁切 PNG"用）
   order: null,
+  studioOrderId: null,    // 制作页当前展示的订单面板（生成后）
+  ordersFilter: 'all',    // 付款与下载列表筛选
+  ordersSelectedId: '',   // 付款与下载当前选中的订单详情
   photoHover: false,  // 鼠标悬停在空照片占位区（还原原站 :hover 高亮）
   pointerOver: false, // 鼠标是否在照片框内（切换 pointer 光标）
   // 卡片内就地裁剪状态（与原站一致）
@@ -24,6 +28,8 @@ const state = {
 };
 
 const STORE_KEY = 'roamcard_studio_orders_v1';
+const ORDER_TTL_PENDING = 24 * 60 * 60 * 1000; // 未付款：创建后保留 24 小时
+const ORDER_TTL_PAID = 7 * 24 * 60 * 60 * 1000; // 已付款：付款后保留 7 天
 const $ = (id) => document.getElementById(id);
 
 const cardCanvas = $('cardCanvas');
@@ -131,12 +137,51 @@ function genCharacter(gender) {
 
 /* ---------------- 订单存储（localStorage） ---------------- */
 
+// 订单数据模型（对齐原站）：
+// { id, userLogin, name, country, amount(分), currency, createdAt, paidAt, expiresAt,
+//   status:'pending'|'paid', generationState:'confirmed', paymentProvider:'mock',
+//   character, photoDataUrl, cropDataUrl, previewDataUrl }
+function normalizeOrder(o) {
+  if (!o || typeof o !== 'object' || !o.id) return null;
+  const createdAt = o.createdAt || new Date().toISOString();
+  const status = o.status === 'paid' ? 'paid' : (o.status === 'pending' ? 'pending' : 'closed');
+  const paidAt = o.paidAt || null;
+  let expiresAt = o.expiresAt;
+  if (!expiresAt) {
+    const base = Date.parse(paidAt || createdAt) || Date.now();
+    expiresAt = new Date(base + (status === 'paid' ? ORDER_TTL_PAID : ORDER_TTL_PENDING)).toISOString();
+  }
+  return {
+    id: o.id,
+    userLogin: o.userLogin || null, // 旧订单无归属，按当前登录用户可见（迁移兼容）
+    name: o.name || (o.character && o.character.name) || '',
+    country: o.country || '印度尼西亚',
+    amount: typeof o.amount === 'number' ? o.amount : 3000,
+    currency: o.currency || 'CNY',
+    createdAt,
+    paidAt,
+    expiresAt,
+    status,
+    generationState: o.generationState || 'confirmed',
+    paymentProvider: o.paymentProvider || 'mock',
+    character: o.character || null,
+    photoDataUrl: o.photoDataUrl || null,
+    cropDataUrl: o.cropDataUrl || null,
+    previewDataUrl: o.previewDataUrl || null,
+  };
+}
+
 function loadOrders() {
   try {
     const raw = localStorage.getItem(STORE_KEY);
     const arr = raw ? JSON.parse(raw) : [];
-    return Array.isArray(arr) ? arr : [];
+    return Array.isArray(arr) ? arr.map(normalizeOrder).filter(Boolean) : [];
   } catch { return []; }
+}
+
+// 付款与下载只显示当前登录用户的订单（无归属的历史订单视作用户现有订单）
+function loadOrdersFor(login) {
+  return loadOrders().filter((o) => !o.userLogin || o.userLogin === login);
 }
 
 function saveOrders(orders) {
@@ -144,9 +189,28 @@ function saveOrders(orders) {
     localStorage.setItem(STORE_KEY, JSON.stringify(orders));
     return true;
   } catch {
-    toast('本地存储空间不足，请删除旧订单后重试');
     return false;
   }
+}
+
+function prependOrder(order) {
+  const orders = loadOrders();
+  orders.unshift(order);
+  return saveOrders(orders);
+}
+
+function markOrderPaid(id) {
+  const orders = loadOrders();
+  const idx = orders.findIndex((o) => o.id === id);
+  if (idx < 0) return false;
+  const paidAt = new Date();
+  orders[idx].status = 'paid';
+  orders[idx].paidAt = paidAt.toISOString();
+  orders[idx].expiresAt = new Date(paidAt.getTime() + ORDER_TTL_PAID).toISOString();
+  const ok = saveOrders(orders);
+  if (ok) refreshOrder(id);
+  else toast('本地存储空间不足，请删除旧订单后重试');
+  return ok;
 }
 
 function loadImage(src) {
@@ -594,11 +658,11 @@ function renderEditorCanvas() {
   // 3) 资料文字层：清晰画在模糊底图之上（原站是 DOM 文本层，filter:none）
   drawCardText(ctx, state.character, 0, 0, 1580, 1000);
 
-  // 4) 水印盖在最上层，与原站"仅作娱乐用途，非有效证件"斜向铺满一致
-  drawWatermarks(ctx, 1580, 1000, true);
-
-  // 未选照片：占位区画在水印之上、清晰可见（在模糊底图里画会被糊掉，用户看不出可点）
+  // 4) 未选照片：占位区先画（保持清晰可点），水印最后画在占位区之上（原站 watermarkOverlay z-index:2 在占位之上）
   if (!state.crop.img) drawPhotoPlaceholder(ctx, state.photoHover);
+
+  // 5) 水印盖在最上层，与原站"仅作娱乐用途，非有效证件"斜向铺满一致
+  drawWatermarks(ctx, 1580, 1000, true);
 }
 
 /* ---------------- 角色与表单 ---------------- */
@@ -655,6 +719,13 @@ function commitCrop() {
   drawCroppedPhoto(ctx, img, state.crop, box);
   state.photo = cv;
   state.photoDataUrl = cv.toDataURL('image/jpeg', 0.82);
+
+  // 原裁切 PNG（768×1024，付款前「保存原裁切 PNG」与订单 cropDataUrl 用）
+  const full = document.createElement('canvas');
+  full.width = 768;
+  full.height = 1024;
+  drawCroppedPhoto(full.getContext('2d'), img, state.crop, { x: 0, y: 0, w: 768, h: 1024 });
+  state.cropDataUrl = full.toDataURL('image/png');
 }
 
 // 选照片后：直接进入卡片内裁剪，照片立即显示在卡片上
@@ -761,10 +832,21 @@ $('authAgree').addEventListener('click', () => {
 });
 $('authBack').addEventListener('click', () => authDialog.close());
 
-/* ---------------- 生成 / 支付 / 下载 ---------------- */
+/* ---------------- 生成 / 订单面板（原站生成后视图） ---------------- */
+
+async function toJpegDataUrl(dataUrl, quality = 0.9) {
+  const img = await loadImage(dataUrl);
+  const cv = document.createElement('canvas');
+  cv.width = img.width;
+  cv.height = img.height;
+  cv.getContext('2d').drawImage(img, 0, 0);
+  return cv.toDataURL('image/jpeg', quality);
+}
 
 async function doGenerate() {
   clearError();
+  const user = loadUser();
+  if (!user) { toast('请先使用 GitHub 登录'); return; }
   if (!state.character || !state.crop.img || !$('consent').checked) {
     showError('请先选择照片并确认授权');
     return;
@@ -775,30 +857,39 @@ async function doGenerate() {
   btn.textContent = '上传并生成中…';
   try {
     commitCrop();
-    await new Promise((r) => setTimeout(r, 350));
+    await new Promise((r) => setTimeout(r, 1200));
     const preview = makePreviewDataUrl(state.character, state.photo);
+    const now = new Date();
     const id = Date.now().toString(16) + Math.random().toString(16).slice(2, 10);
-    const order = {
+    const order = normalizeOrder({
       id,
-      createdAt: new Date().toISOString(),
-      status: 'pending',
+      userLogin: user.login,
+      name: state.character.name,
+      country: '印度尼西亚',
+      amount: 3000,
+      currency: 'CNY',
+      createdAt: now.toISOString(),
       paidAt: null,
+      expiresAt: new Date(now.getTime() + ORDER_TTL_PENDING).toISOString(),
+      status: 'pending',
+      generationState: 'confirmed',
+      paymentProvider: 'mock',
       character: state.character,
       photoDataUrl: state.photoDataUrl,
+      cropDataUrl: state.cropDataUrl,
       previewDataUrl: preview,
-    };
-    const orders = loadOrders();
-    orders.unshift(order);
-    if (!saveOrders(orders)) throw new Error('本地存储空间不足');
+    });
+    let saved = prependOrder(order);
+    if (!saved) {
+      // 本地存储容量兜底：预览转 JPEG，裁切图用 photoDataUrl 代替
+      const slim = { ...order, cropDataUrl: null, previewDataUrl: await toJpegDataUrl(preview, 0.9) };
+      saved = prependOrder(slim);
+      if (saved) Object.assign(order, slim);
+    }
+    if (!saved) throw new Error('本地存储空间不足，请删除旧订单后重试');
     state.order = order;
-    $('generatedBox').hidden = false;
-    $('generatedPreview').src = preview;
-    $('generatedId').textContent = `订单 ${id.slice(0, 12)}`;
-    $('previewState').textContent = '保护预览已生成';
-    $('payBtn').hidden = false;
-    $('downloadLink').hidden = true;
-    $('payState').textContent = '';
-    toast('保护预览已生成，付款后可下载原件');
+    state.studioOrderId = order.id;
+    showStudioOrder(order);
   } catch (e) {
     showError(e.message || '生成失败');
   } finally {
@@ -807,36 +898,151 @@ async function doGenerate() {
   }
 }
 
-$('payBtn').addEventListener('click', async () => {
-  if (!state.order) return;
-  const btn = $('payBtn');
-  btn.disabled = true;
-  btn.textContent = '处理中…';
-  try {
-    const orders = loadOrders();
-    const idx = orders.findIndex((o) => o.id === state.order.id);
-    if (idx >= 0) {
-      orders[idx].status = 'paid';
-      orders[idx].paidAt = new Date().toISOString();
-      saveOrders(orders);
-      state.order = orders[idx];
-    }
-    $('payBtn').hidden = true;
-    $('downloadLink').hidden = false;
-    $('downloadLink').dataset.id = state.order.id;
-    $('payState').textContent = '模拟支付已完成，可下载 PNG 原件';
-    toast('模拟支付成功，下载已解锁');
-  } catch (e) {
-    showError(e.message);
-    btn.disabled = false;
-    btn.textContent = '模拟支付 ¥30.00';
-  }
-});
+function formatAmount(order) {
+  return order && typeof order.amount === 'number' && order.currency === 'CNY'
+    ? `¥${(order.amount / 100).toFixed(2)}`
+    : null;
+}
 
-$('downloadLink').addEventListener('click', async (e) => {
-  e.preventDefault();
-  const id = e.currentTarget.dataset.id;
-  const order = loadOrders().find((o) => o.id === id);
+function isOrderExpired(order, now = Date.now()) {
+  return !!order.expiresAt && Date.parse(order.expiresAt) <= now;
+}
+
+// 原站状态文案 f.b（生成后订单面板 / 订单列表 / 订单详情共用）
+function orderStatusText(order) {
+  if (isOrderExpired(order)) return order.status === 'paid' ? '已付款 · 下载已到期' : '已过期';
+  if (order.generationState === 'failed') return '生成失败';
+  if (order.status === 'paid') {
+    return order.generationState === 'idle' ? '已付款 · 尚未生成' : '已付款';
+  }
+  if (order.status !== 'pending') return '已关闭';
+  if (order.generationState === 'idle') return '尚未生成';
+  if (order.generationState === 'confirmed') return '待付款';
+  return '生成待确认';
+}
+
+// 本地伪二维码（不联网）：25×25 模块 + 3 个 7×7 定位块，按订单号确定性生成
+function makePseudoQrDataUrl(seedText) {
+  const n = 25, scale = 8, quiet = 4;
+  const size = (n + quiet * 2) * scale;
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = size;
+  const ctx = cv.getContext('2d');
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, size, size);
+  ctx.fillStyle = '#111';
+  let s = 2166136261;
+  for (let i = 0; i < seedText.length; i++) {
+    s ^= seedText.charCodeAt(i);
+    s = Math.imul(s, 16777619) >>> 0;
+  }
+  const rand = () => {
+    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+  const mod = (x, y) => ctx.fillRect((x + quiet) * scale, (y + quiet) * scale, scale, scale);
+  const inFinder = (x, y) => (x < 8 && y < 8) || (x >= n - 8 && y < 8) || (x < 8 && y >= n - 8);
+  for (let y = 0; y < n; y++) {
+    for (let x = 0; x < n; x++) {
+      if (inFinder(x, y)) continue;
+      if (rand() < 0.46) mod(x, y);
+    }
+  }
+  const finder = (ox, oy) => {
+    for (let y = 0; y < 7; y++) {
+      for (let x = 0; x < 7; x++) {
+        const border = x === 0 || x === 6 || y === 0 || y === 6;
+        const core = x >= 2 && x <= 4 && y >= 2 && y <= 4;
+        if (border || core) mod(ox + x, oy + y);
+      }
+    }
+  };
+  finder(0, 0);
+  finder(n - 7, 0);
+  finder(0, n - 7);
+  return cv.toDataURL('image/png');
+}
+
+const qrCache = new Map();
+function qrDataUrl(orderId) {
+  if (!qrCache.has(orderId)) qrCache.set(orderId, makePseudoQrDataUrl(orderId));
+  return qrCache.get(orderId);
+}
+
+// 生成后订单面板（制作页生成后 与 订单详情 共用同一套渲染）
+function orderPanelHtml(order) {
+  const expired = isOrderExpired(order);
+  const confirmed = order.generationState === 'confirmed';
+  const pending = order.status === 'pending';
+  const paid = order.status === 'paid';
+  const idle = order.generationState === 'idle';
+  const failed = order.generationState === 'failed';
+  const showConfirm = !expired && confirmed;
+  const terminal = expired || failed || !(pending || paid);
+  const amount = formatAmount(order);
+  const title = orderStatusText(order);
+
+  const previewHtml = showConfirm && order.previewDataUrl
+    ? `<img class="_7Luw2q_preview" alt="卡片保护预览" src="${order.previewDataUrl}">`
+    : `<div class="_7Luw2q_placeholder${expired ? ' _7Luw2q_expired' : ''}" role="status">${
+      expired ? '文件保留期已结束'
+        : failed ? '卡片已失效或生成失败'
+          : idle ? '此订单尚无生成文件'
+            : '正在读取卡片…'
+    }</div>`;
+
+  let body = '';
+  if (!terminal) {
+    if (pending && showConfirm) {
+      body = `<div class="wechat-checkout-content">
+  <img class="wechat-qr" width="256" height="256" alt="微信支付二维码" src="${qrDataUrl(order.id)}">
+  <p>请使用微信扫一扫支付 ${amount || '¥30.00'}。</p>
+  <p class="subtle">付款结果以服务端确认为准。</p>
+  <button type="button" class="text-button" data-action="check-paid">我已付款，查询订单</button>
+  <button type="button" class="secondary" data-action="save-crop">保存原裁切 PNG</button>
+</div>`;
+    } else if (paid && showConfirm) {
+      body = `<div class="_7Luw2q_file">
+  <span class="_7Luw2q_fileIcon" aria-hidden="true"><svg viewBox="0 0 32 38"><path d="M5 1h14l8 8v28H5zM19 1v9h8"/><path d="m10 27 5-6 4 4 3-3"/></svg></span>
+  <div><strong>卡片原图 · 完整画布</strong><span>PNG · 原始分辨率</span></div>
+</div>
+<a class="_7Luw2q_download" href="#" data-action="download">下载完整画布 PNG <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg></a>
+<p class="_7Luw2q_note">清晰原图，不含预览水印</p>`;
+    } else if (idle) {
+      body = `<p class="_7Luw2q_note">生成尚未开始或上次未完成，没有可付款或下载的文件。请返回制作卡片。</p>`;
+    } else {
+      body = `<p class="_7Luw2q_note">正在自动确认生成结果，请稍候，不要重复上传照片。</p>`;
+    }
+  }
+
+  const stateIcon = paid
+    ? `<svg viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></svg>`
+    : `<svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="3"/><path d="M4 10h16m-11 5h4"/></svg>`;
+
+  return `<section class="_7Luw2q_stage" aria-label="卡片预览">
+  ${previewHtml}
+  <div class="_7Luw2q_identity"><strong>${escapeHtml(order.name || '')}</strong><span>${escapeHtml(order.country || '印度尼西亚')}</span></div>
+</section>
+<aside class="_7Luw2q_actions" data-terminal="${terminal}" data-unconfirmed="${!showConfirm}">
+  <div class="_7Luw2q_heading">
+    <span class="_7Luw2q_stateIcon${paid ? ' _7Luw2q_complete' : ''}" aria-hidden="true">${stateIcon}</span>
+    <h2 role="status">${escapeHtml(title)}</h2>
+    ${pending && showConfirm && amount ? `<span class="_7Luw2q_amount">${amount}</span>` : ''}
+  </div>
+  ${body ? `<div class="_7Luw2q_body">${body}</div>` : ''}
+  <details class="_7Luw2q_details">
+    <summary>订单详情</summary>
+    <dl>
+      <dt>订单号</dt><dd>${escapeHtml(order.id)}</dd>
+      <dt>订单金额</dt><dd>${amount || '—'}</dd>
+      <dt>保留至</dt><dd>${order.expiresAt ? escapeHtml(new Date(order.expiresAt).toLocaleDateString()) : '—'}</dd>
+    </dl>
+  </details>
+  <button type="button" class="_7Luw2q_newCard" data-action="new-card">制作新卡片</button>
+</aside>`;
+}
+
+async function downloadFullPng(order) {
   if (!order || order.status !== 'paid') { toast('订单未支付'); return; }
   try {
     const photo = await loadImage(order.photoDataUrl);
@@ -850,85 +1056,234 @@ $('downloadLink').addEventListener('click', async (e) => {
   } catch (err) {
     toast('下载失败：' + err.message);
   }
-});
+}
 
-/* ---------------- 订单视图 ---------------- */
+async function downloadCropPng(order) {
+  try {
+    const src = order.cropDataUrl || order.photoDataUrl;
+    if (!src) { toast('没有可保存的裁切照片'); return; }
+    const img = await loadImage(src);
+    const cv = document.createElement('canvas');
+    cv.width = 768;
+    cv.height = 1024;
+    const ctx = cv.getContext('2d');
+    const scale = Math.max(cv.width / img.width, cv.height / img.height);
+    const w = img.width * scale;
+    const h = img.height * scale;
+    ctx.drawImage(img, (cv.width - w) / 2, (cv.height - h) / 2, w, h);
+    const a = document.createElement('a');
+    a.href = cv.toDataURL('image/png');
+    a.download = 'roamcard-crop.png';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  } catch (err) {
+    toast('保存失败：' + err.message);
+  }
+}
 
-async function loadOrdersView() {
-  const box = $('orderList');
+function bindOrderPanel(root, order) {
+  root.querySelectorAll('[data-action]').forEach((el) => {
+    const action = el.dataset.action;
+    if (action === 'check-paid') {
+      el.addEventListener('click', async () => {
+        if (el.disabled) return;
+        el.disabled = true;
+        el.textContent = '正在查询…';
+        await new Promise((r) => setTimeout(r, 1000));
+        markOrderPaid(order.id);
+      });
+    } else if (action === 'save-crop') {
+      el.addEventListener('click', () => downloadCropPng(order));
+    } else if (action === 'download') {
+      el.addEventListener('click', (e) => { e.preventDefault(); downloadFullPng(order); });
+    } else if (action === 'new-card') {
+      el.addEventListener('click', goToEditorFresh);
+    }
+  });
+}
+
+function showStudioOrder(order) {
+  const ws = $('orderWorkspace');
+  ws.classList.add('order-flow');
+  ws.innerHTML = orderPanelHtml(order);
+  bindOrderPanel(ws, order);
+  $('editorWorkspace').hidden = true;
+  ws.hidden = false;
+}
+
+function refreshOrder(id) {
+  const order = loadOrders().find((o) => o.id === id);
+  if (!order) return;
+  if (state.studioOrderId === id && !$('orderWorkspace').hidden) showStudioOrder(order);
+  if (!$('ordersView').hidden) {
+    if (state.ordersSelectedId === id) {
+      const panel = $('orderPanel');
+      panel.innerHTML = renderOrdersDetail(order);
+      bindOrdersDetail(panel, order);
+    } else if (!state.ordersSelectedId) {
+      renderOrdersWorkspace();
+    }
+  }
+}
+
+/* ---------------- 付款与下载视图（原站 wIKf0q_* 列表 + 详情） ---------------- */
+
+const ORDERS_EMPTY_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"></rect><path d="M3 10h18m-13 5h4"></path></svg>`;
+
+function orderMatchesFilter(order, filter) {
+  if (filter === 'pending') return order.status === 'pending' && !isOrderExpired(order);
+  if (filter === 'paid') return order.status === 'paid';
+  if (filter === 'expired') return isOrderExpired(order);
+  return true;
+}
+
+function renderOrdersList(all) {
+  const filter = state.ordersFilter;
+  const list = all.filter((o) => orderMatchesFilter(o, filter));
+  const tabs = [['all', '全部'], ['pending', '待付款'], ['paid', '已付款'], ['expired', '失效']];
+  const rows = list.map((o) => `<li class="wIKf0q_row" data-id="${escapeHtml(o.id)}">
+  <div class="wIKf0q_person">
+    <span class="wIKf0q_mini">${ORDERS_EMPTY_ICON}</span>
+    <div><strong>${escapeHtml(o.name || '—')}</strong><small>${escapeHtml(o.country || '印度尼西亚')}</small></div>
+  </div>
+  <time class="wIKf0q_date" datetime="${escapeHtml(o.createdAt)}">${escapeHtml(new Date(o.createdAt).toLocaleString())}</time>
+  <span class="wIKf0q_money">${escapeHtml(formatAmount(o) || '—')}</span>
+  <span class="wIKf0q_state" data-paid="${o.status === 'paid' ? 'true' : 'false'}">${escapeHtml(orderStatusText(o))}</span>
+  <button class="wIKf0q_rowAction" type="button" data-id="${escapeHtml(o.id)}">查看详情</button>
+</li>`).join('');
+  const emptyInner = filter === 'all'
+    ? `${ORDERS_EMPTY_ICON}<p>还没有订单</p><button class="secondary" type="button" data-action="create-card">制作卡片</button>`
+    : '<p>没有符合条件的订单</p>';
+  return `<div class="wIKf0q_workspace wIKf0q_listWorkspace">
+  <section class="wIKf0q_list" aria-label="我的订单">
+    <div class="wIKf0q_toolbar">
+      <div class="wIKf0q_filters" role="group" aria-label="筛选订单">
+        ${tabs.map(([v, label]) => `<button type="button" data-filter="${v}" aria-pressed="${filter === v ? 'true' : 'false'}">${label}</button>`).join('')}
+      </div>
+      <span class="wIKf0q_count">${list.length} 笔订单</span>
+    </div>
+    <div class="wIKf0q_content" tabindex="0" role="region" aria-label="订单列表">
+      ${list.length ? `<div class="wIKf0q_table">
+        <div class="wIKf0q_tableHead" aria-hidden="true"><span>卡片</span><span>创建时间</span><span>金额</span><span>状态</span><span></span></div>
+        <ul>${rows}</ul>
+      </div>` : `<div class="wIKf0q_empty">${emptyInner}</div>`}
+    </div>
+  </section>
+</div>`;
+}
+
+function renderOrdersDetail(order) {
+  return `<div class="wIKf0q_workspace">
+  <section class="wIKf0q_detail" aria-label="订单详情">
+    <div class="wIKf0q_detailTop">
+      <button class="wIKf0q_back" type="button" data-action="back-list"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="m14 6-6 6 6 6"></path></svg><span>返回订单列表</span></button>
+      <small>${escapeHtml(order.id)}</small>
+    </div>
+    <div class="_7Luw2q_workspace order-flow">${orderPanelHtml(order)}</div>
+  </section>
+</div>`;
+}
+
+function bindOrdersDetail(panel, order) {
+  const back = panel.querySelector('[data-action="back-list"]');
+  if (back) back.addEventListener('click', () => {
+    state.ordersSelectedId = '';
+    renderOrdersWorkspace();
+  });
+  const root = panel.querySelector('._7Luw2q_workspace.order-flow');
+  if (root) bindOrderPanel(root, order);
+}
+
+function renderOrdersWorkspace() {
+  const panel = $('orderPanel');
+  const user = loadUser();
+  if (!user) { panel.innerHTML = ''; return; }
+  const all = loadOrdersFor(user.login);
+  if (state.ordersSelectedId) {
+    const order = all.find((o) => o.id === state.ordersSelectedId);
+    if (order) {
+      panel.innerHTML = renderOrdersDetail(order);
+      bindOrdersDetail(panel, order);
+      return;
+    }
+    state.ordersSelectedId = '';
+  }
+  panel.innerHTML = renderOrdersList(all);
+  panel.querySelectorAll('.wIKf0q_filters button').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.ordersFilter = btn.dataset.filter;
+      state.ordersSelectedId = '';
+      renderOrdersWorkspace();
+    });
+  });
+  panel.querySelectorAll('.wIKf0q_rowAction').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.ordersSelectedId = btn.dataset.id;
+      renderOrdersWorkspace();
+    });
+  });
+  const createBtn = panel.querySelector('[data-action="create-card"]');
+  if (createBtn) createBtn.addEventListener('click', goToEditorFresh);
+}
+
+function loadOrdersView() {
   const user = loadUser();
   $('orderPanel').hidden = !user;
   $('ordersEmpty').hidden = !!user;
   if (!user) {
-    box.innerHTML = '';
+    $('orderPanel').innerHTML = '';
     return;
   }
-  const orders = loadOrders();
-  if (!orders.length) {
-    box.innerHTML = '<p class="subtle" style="margin-top:24px">暂无订单。先在「制作卡片」页生成一张保护预览。</p>';
-    return;
-  }
-  box.innerHTML = orders.map((o) => `
-    <div class="order-card" data-id="${o.id}">
-      <img src="${o.previewDataUrl}" alt="预览">
-      <div class="order-meta">
-        <strong>${escapeHtml(o.character.name)}</strong>
-        <span class="subtle">${escapeHtml(o.character.licenseNo)} · ${new Date(o.createdAt).toLocaleString('zh-CN')}</span>
-        <span class="badge ${o.status === 'paid' ? 'paid' : ''}">${o.status === 'paid' ? '已支付' : '待支付'}</span>
-      </div>
-      <div>
-        ${o.status === 'paid'
-          ? `<button class="primary download-order" data-id="${o.id}">下载 PNG</button>`
-          : `<button class="primary pay-order" data-id="${o.id}">模拟支付 ¥30.00</button>`}
-      </div>
-    </div>`).join('');
-  box.querySelectorAll('.pay-order').forEach((b) => b.addEventListener('click', () => {
-    const orders = loadOrders();
-    const idx = orders.findIndex((o) => o.id === b.dataset.id);
-    if (idx >= 0) {
-      orders[idx].status = 'paid';
-      orders[idx].paidAt = new Date().toISOString();
-      saveOrders(orders);
-      toast('模拟支付成功');
-      loadOrdersView();
-    }
-  }));
-  box.querySelectorAll('.download-order').forEach((b) => b.addEventListener('click', async () => {
-    const order = loadOrders().find((o) => o.id === b.dataset.id);
-    if (!order) return;
-    try {
-      const photo = await loadImage(order.photoDataUrl);
-      const full = makeFullCanvas(order.character, photo);
-      const a = document.createElement('a');
-      a.href = full.toDataURL('image/png');
-      a.download = `roamcard-${order.id}.png`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-    } catch (err) {
-      toast('下载失败：' + err.message);
-    }
-  }));
+  renderOrdersWorkspace();
 }
 
 function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
+function switchView(view) {
+  document.querySelectorAll('.nav-button').forEach((b) => b.classList.toggle('active', b.dataset.view === view));
+  const orders = view === 'orders';
+  $('studioView').hidden = orders;
+  $('ordersView').hidden = !orders;
+  document.querySelector('.ijUEgG_content').hidden = orders;
+  if (orders) {
+    loadOrdersView();
+    if (!loadUser()) toast('请先使用 GitHub 登录');
+  }
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
 document.querySelectorAll('.nav-button').forEach((btn) => {
-  btn.addEventListener('click', () => {
-    document.querySelectorAll('.nav-button').forEach((b) => b.classList.toggle('active', b === btn));
-    const orders = btn.dataset.view === 'orders';
-    $('studioView').hidden = orders;
-    $('ordersView').hidden = !orders;
-    document.querySelector('.ijUEgG_content').hidden = orders;
-    if (orders) {
-      loadOrdersView();
-      if (!loadUser()) toast('请先使用 GitHub 登录');
-    }
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  });
+  btn.addEventListener('click', () => switchView(btn.dataset.view));
 });
+
+// 「制作新卡片」/ 订单空态「制作卡片」：回到全新编辑器
+function goToEditorFresh() {
+  state.studioOrderId = null;
+  state.order = null;
+  state.ordersSelectedId = '';
+  state.crop.img = null;
+  state.crop.scale = 1;
+  state.crop.ox = 0;
+  state.crop.oy = 0;
+  state.crop.moved = false;
+  state.crop.confirmed = false;
+  state.photo = null;
+  state.photoDataUrl = null;
+  state.cropDataUrl = null;
+  state.photoHover = false;
+  state.pointerOver = false;
+  $('photoEditor').hidden = true;
+  $('consent').checked = false;
+  clearError();
+  $('orderWorkspace').hidden = true;
+  $('orderWorkspace').innerHTML = '';
+  $('editorWorkspace').hidden = false;
+  switchView('studio');
+  newCharacter();
+}
 
 $('toastClose').addEventListener('click', () => { $('toast').hidden = true; });
 

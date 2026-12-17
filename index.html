@@ -35,7 +35,7 @@
 
 <!-- ============ 制作卡片视图 ============ -->
 <main id="studioView" class="view studio-view" aria-label="制作卡片">
-  <div class="_7Luw2q_workspace">
+  <div class="_7Luw2q_workspace" id="editorWorkspace">
     <section class="_7Luw2q_stage">
       <div class="preview-top">
         <span>编辑预览 · 保护底图</span>
@@ -47,19 +47,6 @@
       <div class="photo-editor" id="photoEditor" hidden>
         <input type="file" id="photoInput" accept="image/jpeg,image/png,image/webp" hidden>
         <button type="button" class="secondary confirm-crop" id="confirmCropBtn" title="拖动照片调整位置，滚轮缩放，双击更换照片">确认</button>
-      </div>
-
-      <div id="generatedBox" class="generated-box" hidden>
-        <div class="generated-head">
-          <strong>保护预览已生成</strong>
-          <span class="subtle" id="generatedId"></span>
-        </div>
-        <img id="generatedPreview" alt="模糊水印保护预览">
-        <div class="generated-actions">
-          <button id="payBtn" class="primary">模拟支付 ¥30.00</button>
-          <a id="downloadLink" class="primary" hidden>下载 PNG 原件</a>
-          <span class="subtle" id="payState"></span>
-        </div>
       </div>
     </section>
 
@@ -96,6 +83,9 @@
       <p id="formError" class="ui-error" hidden></p>
     </form>
   </div>
+
+  <!-- 生成后订单面板（原站视图，替换编辑器 workspace 内容） -->
+  <div class="_7Luw2q_workspace order-flow" id="orderWorkspace" hidden></div>
 </main>
 
 <!-- ============ 付款与下载视图 ============ -->
@@ -105,10 +95,7 @@
     <p style="margin:0;color:#666;font-size:13px;">登录后查看你的订单</p>
     <button type="button" id="ordersLoginBtn" class="secondary" style="min-height:40px;padding:8px 18px;font-size:13px;font-weight:500;border-color:#ddd;">GitHub 登录</button>
   </div>
-  <div id="orderPanel" class="order-panel" hidden>
-    <h2>付款与下载</h2>
-    <div id="orderList"></div>
-  </div>
+  <div id="orderPanel" hidden></div>
 </main>
 
 <!-- ============ 说明区 ============ -->
