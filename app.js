@@ -282,6 +282,7 @@ function normalizeOrder(o) {
     paidAt,
     expiresAt,
     status,
+    flowVersion: 2,
     generationState: o.generationState || 'confirmed',
     // 新订单与旧订单（含旧值 'mock'）统一走原站微信支付分支；'mock' 仅作数据保留支路
     paymentProvider: 'wechat',
@@ -1083,6 +1084,7 @@ async function doGenerate() {
       paidAt: null,
       expiresAt: new Date(now.getTime() + ORDER_TTL_PENDING).toISOString(),
       status: 'pending',
+      flowVersion: 2,
       generationState: 'confirmed',
       paymentProvider: 'wechat',
       character: state.character,
