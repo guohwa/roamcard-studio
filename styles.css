@@ -1,3 +1,10 @@
+/* 原站签名字体（a6 顺序：Caveat / Kalam / Patrick Hand / Nanum Pen Script / Covered By Your Grace） */
+@font-face { font-family: "Caveat"; src: url("fonts/caveat.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Kalam"; src: url("fonts/kalam.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Patrick Hand"; src: url("fonts/patrick-hand.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Nanum Pen Script"; src: url("fonts/nanum-pen-script.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Covered By Your Grace"; src: url("fonts/covered-by-your-grace.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+
 :root {
   --ink: #222;
   --muted: #666;
@@ -255,9 +262,14 @@ label.consent {
 .primary:disabled { background: #888; border-color: #888; }
 
 /* ---------- 生成后订单面板（原站 _7Luw2q_* 规则） ---------- */
-.order-flow._7Luw2q_workspace { align-items: start; }
+.order-flow._7Luw2q_workspace { grid-template-columns: minmax(0, 1fr) 320px; align-items: start; gap: 32px; }
 .order-flow ._7Luw2q_stage { padding: 32px 24px 20px; }
 .order-flow ._7Luw2q_actions { border-radius: 8px; box-shadow: none; }
+@media (max-width: 1050px) {
+  .order-flow._7Luw2q_workspace { grid-template-columns: minmax(0, 1fr) 310px; }
+  .order-flow ._7Luw2q_stage { padding: 24px 16px 16px; }
+  .order-flow ._7Luw2q_actions { padding: 18px; }
+}
 ._7Luw2q_preview { object-fit: contain; width: 100%; height: auto; display: block; }
 ._7Luw2q_placeholder { aspect-ratio: 1580 / 1000; color: var(--muted); background: #fff; border-radius: 8px; place-items: center; display: grid; }
 ._7Luw2q_expired { aspect-ratio: auto; min-height: 160px; }
@@ -293,17 +305,21 @@ label.consent {
 ._7Luw2q_newCard:hover { background: var(--surface); color: var(--ocean); }
 ._7Luw2q_download:focus-visible, ._7Luw2q_newCard:focus-visible, ._7Luw2q_details summary:focus-visible { outline: 2px solid var(--ocean); outline-offset: 2px; }
 
-/* 微信支付（原站 wechat-* / text-button） */
+/* 微信支付（原站 wechat-* / text-button，按 1s-4rteqs7u48.css 与 418nhol_kfckw.css） */
 .text-button { background: 0 0; border: 0; padding: 10px 4px; font-size: 12px; text-decoration: underline; text-underline-offset: 3px; border-radius: 8px; min-height: 44px; }
 .text-button:hover:not(:disabled) { color: var(--ocean); background: var(--control-hover); }
-.wechat-checkout-content { max-width: 440px; }
+.wechat-checkout { margin: 24px 0; }
+.wechat-checkout-content { max-width: 440px; margin-left: auto; margin-right: auto; }
 .wechat-qr { object-fit: contain; background: #fff; border: 1px solid #e4e8e7; border-radius: 8px; width: 256px; max-width: 100%; height: 256px; margin: 16px auto; display: block; }
+.wechat-checkout-content > p { text-align: center; font-size: 13px; }
+.wechat-checkout .text-button { text-underline-offset: 3px; min-height: 44px; text-decoration: underline; }
 ._7Luw2q_actions .wechat-qr { width: 200px; max-width: 100%; height: 200px; margin: 0 auto; display: block; }
-.wechat-checkout-content > p { text-align: center; font-size: 13px; margin: 12px 0; line-height: 1.7; }
-._7Luw2q_actions .wechat-checkout-content p, .order-flow .wechat-checkout-content p { margin: 12px 0; font-size: 12px; line-height: 1.7; }
-.order-flow .wechat-checkout-content p.subtle { margin: 12px 0; font-size: 12px; line-height: 1.7; }
-._7Luw2q_actions .wechat-checkout-content .text-button { border: 1px solid #aaa; border-radius: 8px; width: 100%; min-height: 44px; font-size: 13px; text-decoration: none; }
-._7Luw2q_actions .wechat-checkout-content .secondary { width: 100%; min-height: 44px; padding: 10px 16px; margin-top: 10px; font-size: 13px; }
+._7Luw2q_actions .wechat-checkout p { margin: 12px 0; font-size: 12px; line-height: 1.7; }
+.order-flow .wechat-checkout p.subtle { margin: 12px 0; font-size: 12px; line-height: 1.7; }
+._7Luw2q_actions .wechat-checkout .text-button { border: 1px solid #aaa; border-radius: 8px; width: 100%; min-height: 44px; font-size: 13px; text-decoration: none; }
+.order-flow section[aria-label="本地模拟支付"] { margin: 24px 0; }
+.order-flow section[aria-label="本地模拟支付"] p { margin: 12px 0; font-size: 12px; line-height: 1.7; }
+.order-flow section[aria-label="本地模拟支付"] .primary { width: 100%; min-height: 44px; border-radius: 8px; font-size: 13px; }
 
 /* ---------- 付款与下载：我的订单列表 + 详情（原站 wIKf0q_* 规则） ---------- */
 .wIKf0q_workspace { min-width: 0; }

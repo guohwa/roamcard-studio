@@ -47,6 +47,49 @@ watermarkImg.onload = () => {
 watermarkImg.onerror = () => { watermarkReady = false; };
 watermarkImg.src = 'watermark-zh.png';
 
+// 原站真实保护底图（/api/card-background/preview 本地化副本，632×400 预模糊图）
+// 加载完成后重绘；未加载完前回退旧自绘模糊底图。
+const bgPreviewImg = new Image();
+let bgPreviewReady = false;
+bgPreviewImg.onload = () => {
+  bgPreviewReady = true;
+  if (state.character) renderEditorCanvas();
+};
+bgPreviewImg.onerror = () => { bgPreviewReady = false; };
+bgPreviewImg.src = 'card-bg-preview.png';
+
+// 原站签名字体（a6 顺序）
+const SIGN_FONTS = ['Caveat', 'Kalam', 'Patrick Hand', 'Nanum Pen Script', 'Covered By Your Grace'];
+const signFontPromises = new Map();
+function signatureFamily(style) {
+  const idx = style && Number.isInteger(style.font) ? style.font : 0;
+  return SIGN_FONTS[idx] || SIGN_FONTS[0];
+}
+function ensureSignatureFont(family) {
+  const fam = SIGN_FONTS.includes(family) ? family : SIGN_FONTS[0];
+  if (signFontPromises.has(fam)) return signFontPromises.get(fam);
+  const p = (async () => {
+    if (!document.fonts || !document.fonts.load) return false;
+    try {
+      await document.fonts.load(`100px "${fam}"`);
+      await Promise.race([document.fonts.ready, new Promise((r) => setTimeout(r, 1500))]);
+      return document.fonts.check(`100px "${fam}"`);
+    } catch { return false; }
+  })();
+  signFontPromises.set(fam, p);
+  return p;
+}
+function waitBgPreview(timeout = 1500) {
+  if (bgPreviewReady) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    let done = false;
+    const fin = (v) => { if (!done) { done = true; resolve(v); } };
+    bgPreviewImg.addEventListener('load', () => fin(true), { once: true });
+    bgPreviewImg.addEventListener('error', () => fin(false), { once: true });
+    setTimeout(() => fin(bgPreviewReady), timeout);
+  });
+}
+
 // 卡片内照片框（绘制坐标系 1580×1000 中的位置，与 drawCardFace 一致）
 // 原站 .HD4bcG_region 实测（CDP）：left 1.1865% / top 36% / width 23.5% / height 49.5067%
 // 对应 1580×1000：x≈18.75 y=360 w≈371.3 h≈495.07；aspect-ratio 3/4，border-radius 24%（横向≈89px），绿描边 #39756f
@@ -113,25 +156,53 @@ function fakeStreet() {
   return `JL. ${Array.from({ length: words }, pseudoWord).join(' ')} NO. ${randInt(1, 9999)}`;
 }
 
+function round3(n) { return Math.round(n * 1000) / 1000; }
+function randomHex64() {
+  const bytes = new Uint8Array(32);
+  if (typeof crypto !== 'undefined' && crypto.getRandomValues) crypto.getRandomValues(bytes);
+  else for (let i = 0; i < 32; i++) bytes[i] = Math.floor(Math.random() * 256);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
 function genCharacter(gender) {
   const male = gender !== 'female';
   const city = pick(Object.keys(CITY_DISTRICTS));
   const district = pick(CITY_DISTRICTS[city]);
+  const validUntil = randomDate(2031, 2031);
+  const licenseNo = `E${randInt(100, 999)}C${randInt(1000, 9999)}J${randInt(10, 99)}`;
+  const blood = pick(BLOOD);
+  const street = fakeStreet();
   return {
     gender: male ? 'male' : 'female',
     genderLabel: male ? '男 · PRIA' : '女 · WANITA',
     sex: male ? 'PRIA' : 'WANITA',
     name: fakeName(),
     birthPlace: city,
+    city,
     birthDate: randomDate(1967, 2008),
-    blood: pick(BLOOD),
-    address: fakeStreet(),
+    blood,
+    bloodType: blood,
+    address: street,
+    street,
     address2: district,
+    district,
     address3: city,
     occupation: pick(OCCUPATIONS),
     issuedBy: ISSUED_BY,
-    expiry: randomDate(2031, 2031),
-    licenseNo: `E${randInt(100, 999)}C${randInt(1000, 9999)}J${randInt(10, 99)}`,
+    validUntil,
+    expiry: validUntil,
+    licenseNo,
+    characterCode: licenseNo,
+    // 原站 a9 签名随机样式：size 0.85–1.2 / slant -16–8 / stretch 0.8–1.15 / font 0–4 / weight 0–0.2 / spacing -1–2
+    signatureStyle: {
+      size: round3(0.85 + Math.random() * 0.35),
+      slant: randInt(-16, 8),
+      stretch: round3(0.8 + Math.random() * 0.35),
+      font: randInt(0, 4),
+      weight: round3(Math.random() * 0.2),
+      spacing: randInt(-1, 2),
+    },
+    npcId: randomHex64(),
   };
 }
 
@@ -139,8 +210,57 @@ function genCharacter(gender) {
 
 // 订单数据模型（对齐原站）：
 // { id, userLogin, name, country, amount(分), currency, createdAt, paidAt, expiresAt,
-//   status:'pending'|'paid', generationState:'confirmed', paymentProvider:'mock',
+//   status:'pending'|'paid', generationState:'confirmed', paymentProvider:'wechat',
 //   character, photoDataUrl, cropDataUrl, previewDataUrl }
+function hashString32(str) {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return h >>> 0;
+}
+function seededRandom(seed) {
+  let s = seed >>> 0 || 1;
+  return () => {
+    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+}
+function seededHex64(rnd) {
+  let out = '';
+  while (out.length < 64) {
+    out += Math.floor(rnd() * 0x100000000).toString(16).padStart(8, '0');
+  }
+  return out.slice(0, 64);
+}
+// 旧订单若缺 signatureStyle/npcId（及原站别名字段）则按 order.id 确定性补齐，不随刷新变化
+function normalizeCharacter(c, orderId) {
+  if (!c || typeof c !== 'object') return c || null;
+  const ch = { ...c };
+  const rnd = seededRandom(hashString32(`${orderId}:char`));
+  const ss = ch.signatureStyle && typeof ch.signatureStyle === 'object' ? ch.signatureStyle : {};
+  const num = (v, fallback) => (typeof v === 'number' && Number.isFinite(v) ? v : fallback);
+  ch.signatureStyle = {
+    size: num(ss.size, round3(0.85 + rnd() * 0.35)),
+    slant: num(ss.slant, -16 + Math.floor(rnd() * 25)),
+    stretch: num(ss.stretch, round3(0.8 + rnd() * 0.35)),
+    font: num(ss.font, Math.floor(rnd() * 5)),
+    weight: num(ss.weight, round3(rnd() * 0.2)),
+    spacing: num(ss.spacing, -1 + Math.floor(rnd() * 4)),
+  };
+  if (!/^[0-9a-f]{64}$/i.test(typeof ch.npcId === 'string' ? ch.npcId : '')) {
+    ch.npcId = seededHex64(rnd);
+  }
+  if (!ch.validUntil) ch.validUntil = ch.expiry || '';
+  if (!ch.characterCode) ch.characterCode = ch.licenseNo || '';
+  if (!ch.city) ch.city = ch.birthPlace || ch.address3 || '';
+  if (!ch.bloodType) ch.bloodType = ch.blood || '';
+  if (!ch.street) ch.street = ch.address || '';
+  if (!ch.district) ch.district = ch.address2 || '';
+  return ch;
+}
+
 function normalizeOrder(o) {
   if (!o || typeof o !== 'object' || !o.id) return null;
   const createdAt = o.createdAt || new Date().toISOString();
@@ -163,8 +283,9 @@ function normalizeOrder(o) {
     expiresAt,
     status,
     generationState: o.generationState || 'confirmed',
-    paymentProvider: o.paymentProvider || 'mock',
-    character: o.character || null,
+    // 新订单与旧订单（含旧值 'mock'）统一走原站微信支付分支；'mock' 仅作数据保留支路
+    paymentProvider: 'wechat',
+    character: normalizeCharacter(o.character, o.id),
     photoDataUrl: o.photoDataUrl || null,
     cropDataUrl: o.cropDataUrl || null,
     previewDataUrl: o.previewDataUrl || null,
@@ -327,13 +448,15 @@ function drawCardBackground(ctx, x, y, w, h) {
 // 原站卡片字段是清晰 DOM 文本层（Arial 700 #222，filter:none），只有底层底图模糊。
 // 几何按原站实测：profile region left 25.5% / top 24.5% / width 48.5%；
 // @1440 视口值约 18.29px、标签约 10.42px（卡片显示宽 672 → 1580 坐标系 × 1580/672）。
+// 原站 sV.typography：fontSize 43 / fontWeight 700 / color #222222 / lineHeight 1.1 / textAlign left / Arial
 const CARD_TEXT = {
   x: 0.255 * 1580,
   y: 0.245 * 1000,
   w: 0.485 * 1580,
-  base: 18.29 * (1580 / 672),
+  base: 43,
   font: 'Arial, Helvetica, sans-serif',
-  color: '#222',
+  color: '#222222',
+  lineHeight: 1.1,
 };
 
 function lineBaseline(top, fontSize, lineHeightRatio) {
@@ -341,6 +464,7 @@ function lineBaseline(top, fontSize, lineHeightRatio) {
   return top + (fontSize * lineHeightRatio - fontSize * 1.117) / 2 + fontSize * 0.905;
 }
 
+// 返回资料最后一行 issuedBy 的底边 y（1580×1000 坐标），供签名与有效日期共用
 function drawCardText(ctx, c, x, y, w, h) {
   ctx.save();
   ctx.translate(x, y);
@@ -350,6 +474,7 @@ function drawCardText(ctx, c, x, y, w, h) {
   const X = CARD_TEXT.x;
   const W = CARD_TEXT.w;
   const font = CARD_TEXT.font;
+  const lh = CARD_TEXT.lineHeight;
   ctx.fillStyle = CARD_TEXT.color;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
@@ -368,45 +493,45 @@ function drawCardText(ctx, c, x, y, w, h) {
   const drawValue = (text, vx, fontRatio = 1) => {
     const size = fs * fontRatio;
     ctx.font = `700 ${size}px ${font}`;
-    ctx.fillText(text, vx, lineBaseline(valueTop(), size, 1.08));
+    ctx.fillText(text, vx, lineBaseline(valueTop(), size, lh));
   };
-  const endField = (size, lhRatio, lines = 1) => {
-    cursor = valueTop() + size * lhRatio * lines + fieldGap;
+  const endField = (size, lineHeight, lines = 1) => {
+    cursor = valueTop() + size * lineHeight * lines + fieldGap;
   };
 
-  // 证件号：1.32em / line-height 1.1 / margin-bottom .32em
+  // 1) characterCode 一行（原站 .code 类：粗体、字号明显大于正文）
   const codeSize = fs * 1.32;
   ctx.font = `700 ${codeSize}px ${font}`;
-  ctx.fillText(c.licenseNo, X, lineBaseline(cursor, codeSize, 1.1));
+  ctx.fillText(c.characterCode || c.licenseNo || '', X, lineBaseline(cursor, codeSize, 1.1));
   cursor += codeSize * 1.1 + codeSize * 0.32;
 
-  // Nama/Name
+  // 2) Nama/Name
   drawLabel('Nama/Name', X);
-  drawValue(c.name, X);
-  endField(fs, 1.08);
+  drawValue(c.name || '', X);
+  endField(fs, lh);
 
-  // Tempat, Tgl Lahir/Place, Date of Birth
+  // 3) Tempat, Tgl Lahir/Place, Date of Birth
   drawLabel('Tempat, Tgl Lahir/Place, Date of Birth', X);
-  drawValue(`${c.birthPlace}, ${c.birthDate}`, X);
-  endField(fs, 1.08);
+  drawValue(`${c.city || c.birthPlace || ''}, ${c.birthDate || ''}`, X);
+  endField(fs, lh);
 
-  // Gol Darah / Jenis Kelamin：两列 58% + 42%
-  const col2 = X + W * 0.58;
+  // 4) Gol Darah/Blood Type（左列） | Jenis Kelamin/Sex（右列，约文字框 45% 处起）
+  const col2 = X + W * 0.45;
   drawLabel('Gol Darah/Blood Type', X);
   drawLabel('Jenis Kelamin/Sex', col2);
-  drawValue(c.blood, X);
-  drawValue(c.sex, col2);
-  endField(fs, 1.08);
+  drawValue(c.bloodType || c.blood || '', X);
+  drawValue(c.sex || (c.gender === 'male' ? 'PRIA' : 'WANITA'), col2);
+  endField(fs, lh);
 
-  // Alamat/Address：3 行（.94em / line-height 1.13），首行超宽时水平缩放适配（原站 singleLine scaleX）
+  // 5) Alamat/Address：3 行 street / district / city（.94em / line-height 1.13），首行超宽时水平缩放适配
   const addrSize = fs * 0.94;
   const addrLh = 1.13;
   drawLabel('Alamat/Address', X);
   ctx.font = `700 ${addrSize}px ${font}`;
   const addrTop = valueTop();
-  [c.address, c.address2, c.address3].forEach((line, i) => {
+  [c.street || c.address, c.district || c.address2, c.city || c.address3].forEach((line, i) => {
     const by = lineBaseline(addrTop + i * addrSize * addrLh, addrSize, addrLh);
-    const text = String(line);
+    const text = String(line || '');
     const tw = ctx.measureText(text).width;
     if (tw > W) {
       ctx.save();
@@ -420,21 +545,82 @@ function drawCardText(ctx, c, x, y, w, h) {
   });
   endField(addrSize, addrLh, 3);
 
-  // Pekerjaan/Occupation
+  // 6) Pekerjaan/Occupation
   drawLabel('Pekerjaan/Occupation', X);
-  drawValue(c.occupation, X);
-  endField(fs, 1.08);
+  drawValue(c.occupation || '', X);
+  endField(fs, lh);
 
-  // Diterbitkan Oleh/Issued By（最后一项 margin-bottom 0）
+  // 7) Diterbitkan Oleh/Issued By（最后一项 margin-bottom 0）
   drawLabel('Diterbitkan Oleh/Issued By', X);
-  drawValue(c.issuedBy, X);
+  const issuedTop = valueTop();
+  ctx.font = `700 ${fs}px ${font}`;
+  ctx.fillText(c.issuedBy || '', X, lineBaseline(issuedTop, fs, lh));
+  const yBottom = issuedTop + fs * lh;
 
-  // 有效期：原站 .bso5iq_validUntil 2.9cqw / Arial 700 #222 / 右下角
-  const dateSize = 0.029 * 1580;
-  ctx.font = `700 ${dateSize}px ${font}`;
+  ctx.restore();
+  return yBottom;
+}
+
+// ===== 手写签名层（原站 a9 组件） =====
+// 离屏 900×200 绘制后贴到照片框同宽区域；高 8% 卡宽(=126.4)，底边与有效日期共用 yBottom。
+function drawSignature(ctx, c, yBottom) {
+  if (!c) return;
+  const style = c.signatureStyle || {};
+  const name = String(c.name || '').trim();
+  if (!name) return;
+  const size = Number.isFinite(style.size) ? style.size : 1;
+  const slant = Number.isFinite(style.slant) ? style.slant : 0;
+  const stretchBase = Number.isFinite(style.stretch) ? style.stretch : 1;
+  const weight = Number.isFinite(style.weight) ? style.weight : 0;
+  const spacing = Number.isFinite(style.spacing) ? style.spacing : 0;
+  const family = signatureFamily(style);
+  const text = name.toLowerCase().replace(/\b[a-z]/g, (ch) => ch.toUpperCase());
+
+  const off = document.createElement('canvas');
+  off.width = 900;
+  off.height = 200;
+  const sctx = off.getContext('2d');
+  sctx.font = `${110 * size}px "${family}"`;
+  if ('letterSpacing' in sctx) sctx.letterSpacing = `${spacing}px`;
+  const m = sctx.measureText(text);
+  const abLeft = m.actualBoundingBoxLeft || 0;
+  const abRight = m.actualBoundingBoxRight || m.width || 0;
+  const abAscent = m.actualBoundingBoxAscent || 0;
+  const abDescent = m.actualBoundingBoxDescent || 0;
+  const stretch = Math.min(stretchBase, 810 / Math.max(1, abLeft + abRight));
+  const u = Math.tan((slant * Math.PI) / 180);
+  const cL = -abLeft * stretch;
+  const dR = abRight * stretch;
+  const hU = -abAscent * u;
+  const pD = abDescent * u;
+  const f = cL + Math.min(hU, pD);
+  const mm = dR + Math.max(hU, pD);
+  sctx.translate((900 - f - mm) / 2, 198 - abDescent);
+  sctx.transform(stretch, 0, u, 1, 0, 0);
+  sctx.fillStyle = '#17232c';
+  sctx.strokeStyle = '#17232c';
+  sctx.lineWidth = weight;
+  sctx.lineJoin = 'round';
+  if (weight > 0) sctx.strokeText(text, 0, 0);
+  sctx.fillText(text, 0, 0);
+
+  const sigH = 0.08 * 1580;
+  ctx.save();
+  ctx.drawImage(off, PHOTO_BOX.x, yBottom - sigH, PHOTO_BOX.w, sigH);
+  ctx.restore();
+}
+
+// ===== 有效日期（原站 .bso5iq_validUntil） =====
+// 文本 = character.validUntil 原值（不转格式）；Arial 700 #222222 / 2.9cqw×1580 / 右对齐 x=1580*(1-0.078)，底边与签名同高
+function drawValidUntil(ctx, c, yBottom) {
+  const text = c ? (c.validUntil || c.expiry || '') : '';
+  if (!text) return;
+  ctx.save();
+  ctx.font = `700 ${0.029 * 1580}px ${CARD_TEXT.font}`;
+  ctx.fillStyle = '#222222';
   ctx.textAlign = 'right';
-  ctx.fillText(c.expiry, 1580 * (1 - 0.078), 925);
-
+  ctx.textBaseline = 'bottom';
+  ctx.fillText(String(text), 1580 * (1 - 0.078), yBottom);
   ctx.restore();
 }
 
@@ -474,9 +660,23 @@ function drawBlurredBackground(ctx, x, y, w, h) {
   ctx.restore();
 }
 
-function drawCardFace(ctx, c, photo, x, y, w, h) {
-  // 1) 模糊底图板
+// 正面底图：优先原站真实保护底图铺满；未加载完时回退旧自绘模糊底图
+function drawCardFaceBackground(ctx, x, y, w, h) {
+  if (bgPreviewReady && bgPreviewImg.complete && bgPreviewImg.naturalWidth) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x, y, w, h);
+    ctx.clip();
+    ctx.drawImage(bgPreviewImg, x, y, w, h);
+    ctx.restore();
+    return;
+  }
   drawBlurredBackground(ctx, x, y, w, h);
+}
+
+function drawCardFace(ctx, c, photo, x, y, w, h) {
+  // 1) 正面底图
+  drawCardFaceBackground(ctx, x, y, w, h);
   // 2) 照片或占位框
   if (photo) {
     drawPhotoInCard(ctx, photo, x, y, w, h);
@@ -487,8 +687,16 @@ function drawCardFace(ctx, c, photo, x, y, w, h) {
     drawPhotoPlaceholder(ctx, false);
     ctx.restore();
   }
-  // 3) 清晰资料文字层
-  drawCardText(ctx, c, x, y, w, h);
+  // 3) 清晰资料文字层 → 返回 issuedBy 行底边
+  const yBottom = drawCardText(ctx, c, x, y, w, h);
+  // 4) 手写签名 + 有效日期（共用 bottom）
+  const bottom = (typeof yBottom === 'number' && yBottom > 0) ? yBottom : 1000 - 0.038 * 1000;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(w / 1580, h / 1000);
+  drawSignature(ctx, c, bottom);
+  drawValidUntil(ctx, c, bottom);
+  ctx.restore();
 }
 
 function drawCardBack(ctx, c, x, y, w, h) {
@@ -571,13 +779,8 @@ function makePreviewDataUrl(character, photo) {
   cv.width = 1580;
   cv.height = 1000;
   const ctx = cv.getContext('2d');
-  const face = document.createElement('canvas');
-  face.width = 1580;
-  face.height = 1000;
-  drawCardFace(face.getContext('2d'), character, photo, 0, 0, 1580, 1000);
-  ctx.filter = 'blur(5px)';
-  ctx.drawImage(face, 0, 0);
-  ctx.filter = 'none';
+  // 底图已换成原站预模糊保护底图：资料/照片/签名/有效日期保持清晰，最后叠水印
+  drawCardFace(ctx, character, photo, 0, 0, 1580, 1000);
   drawWatermarks(ctx, 1580, 1000, true);
   return cv.toDataURL('image/png');
 }
@@ -639,8 +842,8 @@ function renderEditorCanvas() {
   const ctx = cardCanvas.getContext('2d');
   ctx.clearRect(0, 0, 1580, 1000);
 
-  // 1) 底图板：只模糊底层（红条/INDONESIA/徽章/人形/条码/底带），与原站 backgroundLayer 一致
-  drawBlurredBackground(ctx, 0, 0, 1580, 1000);
+  // 1) 正面底图：原站真实保护底图（未加载完前回退旧自绘模糊底图）
+  drawCardFaceBackground(ctx, 0, 0, 1580, 1000);
 
   // 2) 照片：在卡片内就地裁剪绘制（不模糊），选中后立即显示，可拖动/滚轮缩放
   if (state.crop.img) {
@@ -656,7 +859,10 @@ function renderEditorCanvas() {
   }
 
   // 3) 资料文字层：清晰画在模糊底图之上（原站是 DOM 文本层，filter:none）
-  drawCardText(ctx, state.character, 0, 0, 1580, 1000);
+  const yBottom = drawCardText(ctx, state.character, 0, 0, 1580, 1000);
+  const bottom = (typeof yBottom === 'number' && yBottom > 0) ? yBottom : 1000 - 0.038 * 1000;
+  drawSignature(ctx, state.character, bottom);
+  drawValidUntil(ctx, state.character, bottom);
 
   // 4) 未选照片：占位区先画（保持清晰可点），水印最后画在占位区之上（原站 watermarkOverlay z-index:2 在占位之上）
   if (!state.crop.img) drawPhotoPlaceholder(ctx, state.photoHover);
@@ -858,6 +1064,11 @@ async function doGenerate() {
   try {
     commitCrop();
     await new Promise((r) => setTimeout(r, 1200));
+    // 等真实保护底图与签名字体（失败则继续走兜底，不阻塞生成）
+    await Promise.all([
+      waitBgPreview(1500),
+      ensureSignatureFont(signatureFamily(state.character && state.character.signatureStyle)),
+    ]);
     const preview = makePreviewDataUrl(state.character, state.photo);
     const now = new Date();
     const id = Date.now().toString(16) + Math.random().toString(16).slice(2, 10);
@@ -873,7 +1084,7 @@ async function doGenerate() {
       expiresAt: new Date(now.getTime() + ORDER_TTL_PENDING).toISOString(),
       status: 'pending',
       generationState: 'confirmed',
-      paymentProvider: 'mock',
+      paymentProvider: 'wechat',
       character: state.character,
       photoDataUrl: state.photoDataUrl,
       cropDataUrl: state.cropDataUrl,
@@ -919,6 +1130,22 @@ function orderStatusText(order) {
   if (order.generationState === 'idle') return '尚未生成';
   if (order.generationState === 'confirmed') return '待付款';
   return '生成待确认';
+}
+
+// 原站订单面板标题 C（列表/详情列表行仍用 orderStatusText）
+function orderPanelTitle(order) {
+  if (isOrderExpired(order)) return order.status === 'paid' ? '已付款 · 下载已到期' : '订单已过期';
+  if (order.generationState === 'failed') return '卡片已失效或生成失败';
+  if (order.status === 'pending' || order.status === 'paid') {
+    if (order.generationState === 'idle') return '卡片尚未生成';
+    if (order.generationState === 'confirmed') {
+      if (order.status === 'paid') return '付款成功';
+      if (order.status === 'pending') return order.paymentProvider === 'mock' ? '本地模拟支付' : '微信支付';
+      return '订单已关闭';
+    }
+    return '订单已关闭';
+  }
+  return '订单已关闭';
 }
 
 // 本地伪二维码（不联网）：25×25 模块 + 3 个 7×7 定位块，按订单号确定性生成
@@ -980,7 +1207,7 @@ function orderPanelHtml(order) {
   const showConfirm = !expired && confirmed;
   const terminal = expired || failed || !(pending || paid);
   const amount = formatAmount(order);
-  const title = orderStatusText(order);
+  const title = orderPanelTitle(order);
 
   const previewHtml = showConfirm && order.previewDataUrl
     ? `<img class="_7Luw2q_preview" alt="卡片保护预览" src="${order.previewDataUrl}">`
@@ -994,13 +1221,29 @@ function orderPanelHtml(order) {
   let body = '';
   if (!terminal) {
     if (pending && showConfirm) {
-      body = `<div class="wechat-checkout-content">
-  <img class="wechat-qr" width="256" height="256" alt="微信支付二维码" src="${qrDataUrl(order.id)}">
-  <p>请使用微信扫一扫支付 ${amount || '¥30.00'}。</p>
-  <p class="subtle">付款结果以服务端确认为准。</p>
+      if (order.paymentProvider === 'mock') {
+        body = `<section aria-label="本地模拟支付">
+  <p>仅限本地开发测试，不会扣款。确认后将更新真实本地订单，并下载完整画布。</p>
+  <button type="button" class="primary" data-action="mock-pay">模拟支付成功</button>
+</section>`;
+      } else {
+        // 原站 lP 公式：priceLabel=formatAmount(order)，当前无支付错误（err 为空）
+        const priceLabel = amount;
+        const payErr = '';
+        const subtleText = payErr && !priceLabel
+          ? '付款结果以服务端确认为准。'
+          : priceLabel
+            ? '自动查询已结束（最多 3 分钟）。若已付款，请查询订单或联系支持，不要重复付款。'
+            : '付款以服务端确认为准；自动查询最多 3 分钟，页面隐藏时暂停。';
+        body = `<section class="wechat-checkout" aria-label="微信支付">
+  <div class="wechat-checkout-content">
+    <img class="wechat-qr" width="256" height="256" alt="微信支付二维码" src="${qrDataUrl(order.id)}">
+    <p>请使用微信扫一扫支付 ${priceLabel || '¥30.00'}。</p>
+  </div>
+  <p class="subtle">${subtleText}</p>
   <button type="button" class="text-button" data-action="check-paid">我已付款，查询订单</button>
-  <button type="button" class="secondary" data-action="save-crop">保存原裁切 PNG</button>
-</div>`;
+</section>`;
+      }
     } else if (paid && showConfirm) {
       body = `<div class="_7Luw2q_file">
   <span class="_7Luw2q_fileIcon" aria-hidden="true"><svg viewBox="0 0 32 38"><path d="M5 1h14l8 8v28H5zM19 1v9h8"/><path d="m10 27 5-6 4 4 3-3"/></svg></span>
@@ -1035,7 +1278,7 @@ function orderPanelHtml(order) {
     <dl>
       <dt>订单号</dt><dd>${escapeHtml(order.id)}</dd>
       <dt>订单金额</dt><dd>${amount || '—'}</dd>
-      <dt>保留至</dt><dd>${order.expiresAt ? escapeHtml(new Date(order.expiresAt).toLocaleDateString()) : '—'}</dd>
+      ${order.expiresAt ? `<dt>保留至</dt><dd>${escapeHtml(new Date(order.expiresAt).toLocaleDateString())}</dd>` : ''}
     </dl>
   </details>
   <button type="button" class="_7Luw2q_newCard" data-action="new-card">制作新卡片</button>
@@ -1046,6 +1289,10 @@ async function downloadFullPng(order) {
   if (!order || order.status !== 'paid') { toast('订单未支付'); return; }
   try {
     const photo = await loadImage(order.photoDataUrl);
+    await Promise.all([
+      waitBgPreview(1500),
+      ensureSignatureFont(signatureFamily(order.character && order.character.signatureStyle)),
+    ]);
     const full = makeFullCanvas(order.character, photo);
     const a = document.createElement('a');
     a.href = full.toDataURL('image/png');
@@ -1091,10 +1338,16 @@ function bindOrderPanel(root, order) {
         el.disabled = true;
         el.textContent = '正在查询…';
         await new Promise((r) => setTimeout(r, 1000));
-        markOrderPaid(order.id);
+        if (markOrderPaid(order.id)) toast('付款已确认，可以下载。');
       });
-    } else if (action === 'save-crop') {
-      el.addEventListener('click', () => downloadCropPng(order));
+    } else if (action === 'mock-pay') {
+      el.addEventListener('click', async () => {
+        if (el.disabled) return;
+        el.disabled = true;
+        el.textContent = '正在确认…';
+        await new Promise((r) => setTimeout(r, 600));
+        if (markOrderPaid(order.id)) toast('付款已确认，可以下载。');
+      });
     } else if (action === 'download') {
       el.addEventListener('click', (e) => { e.preventDefault(); downloadFullPng(order); });
     } else if (action === 'new-card') {
@@ -1152,16 +1405,17 @@ function renderOrdersList(all) {
   <span class="wIKf0q_state" data-paid="${o.status === 'paid' ? 'true' : 'false'}">${escapeHtml(orderStatusText(o))}</span>
   <button class="wIKf0q_rowAction" type="button" data-id="${escapeHtml(o.id)}">查看详情</button>
 </li>`).join('');
+  const hasMore = false; // 本地存储无分页
   const emptyInner = filter === 'all'
     ? `${ORDERS_EMPTY_ICON}<p>还没有订单</p><button class="secondary" type="button" data-action="create-card">制作卡片</button>`
-    : '<p>没有符合条件的订单</p>';
+    : `${ORDERS_EMPTY_ICON}<p>没有符合条件的订单</p>`;
   return `<div class="wIKf0q_workspace wIKf0q_listWorkspace">
   <section class="wIKf0q_list" aria-label="我的订单">
     <div class="wIKf0q_toolbar">
       <div class="wIKf0q_filters" role="group" aria-label="筛选订单">
         ${tabs.map(([v, label]) => `<button type="button" data-filter="${v}" aria-pressed="${filter === v ? 'true' : 'false'}">${label}</button>`).join('')}
       </div>
-      <span class="wIKf0q_count">${list.length} 笔订单</span>
+      <span class="wIKf0q_count">${list.length}${hasMore ? '+' : ''} 笔订单</span>
     </div>
     <div class="wIKf0q_content" tabindex="0" role="region" aria-label="订单列表">
       ${list.length ? `<div class="wIKf0q_table">
@@ -1463,3 +1717,7 @@ handleOAuthCallback();
 
 /* ---------------- 启动 ---------------- */
 newCharacter();
+// 预加载 5 个签名字体，加载完成后按新字体重绘当前卡片
+SIGN_FONTS.forEach((fam) => {
+  ensureSignatureFont(fam).then(() => { if (state.character) renderEditorCanvas(); });
+});
