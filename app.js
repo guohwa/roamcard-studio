@@ -193,6 +193,13 @@ function randomHex64() {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+// 背面右上角流水号：参考标准卡格式（N 11551502 / M 05217738 / 07041181）——可选字母前缀 + 空格 + 8 位数字
+function genBackSerial() {
+  const prefix = pick(['N', 'M', '', 'N', 'M']);
+  const digits = String(randInt(1, 9)) + String(randInt(0, 9999999)).padStart(7, '0');
+  return prefix ? `${prefix} ${digits}` : digits;
+}
+
 function genCharacter(gender) {
   const male = gender !== 'female';
   const city = pick(Object.keys(CITY_DISTRICTS));
@@ -224,6 +231,8 @@ function genCharacter(gender) {
     characterCode: licenseNo,
     // 正面 No. SIM 行：12 位数字分三组 #### #### ######
     simNumber: `${randInt(1000, 9999)} ${randInt(1000, 9999)} ${randInt(100000, 999999)}`,
+    // 背面右上角流水号（参考标准卡）
+    backSerial: genBackSerial(),
     // 原站 a9 签名随机样式：size 0.85–1.2 / slant -16–8 / stretch 0.8–1.15 / font 0–4 / weight 0–0.2 / spacing -1–2
     signatureStyle: {
       size: round3(0.85 + Math.random() * 0.35),
@@ -287,6 +296,12 @@ function normalizeCharacter(c, orderId) {
   const seededInt = (min, max) => min + Math.floor(rnd() * (max - min + 1));
   if (!/^\d{4} \d{4} \d{6}$/.test(typeof ch.simNumber === 'string' ? ch.simNumber : '')) {
     ch.simNumber = `${seededInt(1000, 9999)} ${seededInt(1000, 9999)} ${seededInt(100000, 999999)}`;
+  }
+  // 旧订单无 backSerial：按 order.id 确定性补齐（可选字母前缀 + 8 位数字）
+  if (!/^(?:[A-Z] )?\d{8}$/.test(typeof ch.backSerial === 'string' ? ch.backSerial : '')) {
+    const pre = ['N', 'M', ''][Math.floor(rnd() * 3)];
+    const dg = String(seededInt(1, 9)) + String(seededInt(0, 9999999)).padStart(7, '0');
+    ch.backSerial = pre ? `${pre} ${dg}` : dg;
   }
   if (!ch.validUntil) ch.validUntil = ch.expiry || '';
   if (!ch.characterCode) ch.characterCode = ch.licenseNo || '';
@@ -868,9 +883,21 @@ function drawRealFront(ctx, c, photo, x, y) {
   ctx.restore();
 }
 
-function drawRealBack(ctx, x, y) {
+function drawRealBack(ctx, x, y, c) {
   if (backBaseReady && backBaseImg.complete && backBaseImg.naturalWidth) {
     ctx.drawImage(backBaseImg, x, y, 1580, 1000);
+    // 背面右上角流水号（动态）
+    const serial = c && c.backSerial;
+    if (serial) {
+      ctx.save();
+      ctx.fillStyle = '#33404f';
+      ctx.font = '700 44px Arial, Helvetica, sans-serif';
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'alphabetic';
+      if ('letterSpacing' in ctx) ctx.letterSpacing = '2px';
+      ctx.fillText(serial, x + 1508, y + 88);
+      ctx.restore();
+    }
     return;
   }
   drawCardBackground(ctx, x, y, 1580, 1000);
@@ -884,7 +911,7 @@ function makeFullCanvas(character, photo) {
   ctx.fillStyle = '#fff';
   ctx.fillRect(0, 0, cv.width, cv.height);
   drawRealFront(ctx, character, photo, 80, 80);
-  drawRealBack(ctx, 80, 1160);
+  drawRealBack(ctx, 80, 1160, character);
   return cv;
 }
 
@@ -932,7 +959,19 @@ function makePreviewDataUrl(character, photo) {
   ctx.filter = 'blur(4px)';
   ctx.drawImage(small, 0, 0);
   ctx.restore();
-  drawWatermarks(ctx, 870, 1120, true);
+  // 水印：原站是每张卡各叠一张 632×400 水印图（object-fit:fill 铺满卡片、不拉伸变形）。
+  // 双卡预览同样按卡分别铺：正面卡 (40,40)-(830,540)、背面卡 (40,580)-(830,1080)。
+  if (watermarkReady && watermarkImg.complete && watermarkImg.naturalWidth) {
+    for (const [cx, cy, cw, ch] of [[40, 40, 790, 500], [40, 580, 790, 500]]) {
+      ctx.save();
+      roundRect(ctx, cx, cy, cw, ch, 36);
+      ctx.clip();
+      ctx.drawImage(watermarkImg, cx, cy, cw, ch);
+      ctx.restore();
+    }
+  } else {
+    drawWatermarks(ctx, 870, 1120, true);
+  }
   return cv.toDataURL('image/png');
 }
 
